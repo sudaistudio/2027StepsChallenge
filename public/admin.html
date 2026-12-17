@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>You Matter: 2027 Step Challenge: organiser</title>
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<style>
+  input, textarea { font: inherit; width: 100%; border: 1.5px solid var(--line); border-radius: 12px; padding: 11px 14px; background: #fff; color: inherit; }
+  textarea { min-height: 130px; font-size: 15px; }
+  .panel { background: var(--card); border: 1.5px solid var(--line); border-radius: 0 26px 26px 26px; padding: 20px; margin-top: 18px; }
+  .panel h2 { margin-top: 0; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td span { color: var(--soft); font-size: 14px; display: block; }
+  h3 { font-size: 16px; font-weight: 500; margin: 16px 0 8px; }
+  .danger { color: var(--bad); }
+  #link { overflow-wrap: anywhere; font-weight: 600; }
+</style>
+</head>
+<body>
+<header class="band"><img src="/logo-white.svg" alt="You Matter"></header>
+<div id="toast" role="status" hidden></div>
+<main class="wrap" id="gate" style="max-width:440px">
+  <h1>Organiser page</h1>
+  <form id="enter"><p><label>Passcode<input id="pass" type="password" autocomplete="current-password" required></label></p><button class="go">Open</button></form>
+</main>
+<main class="wrap" id="desk" hidden>
+  <h1>2027 Step Challenge</h1>
+  <p id="sum"></p>
+  <div class="row"><button class="go" id="excel">Download Excel</button><button id="toggle"></button></div>
+
+  <section class="panel"><h2>Link for employees</h2><p id="link"></p><button id="copy">Copy link</button></section>
+
+  <section class="panel">
+    <h2>Employee list</h2>
+    <p>Upload your Excel or CSV file, or copy the cells from Excel and paste them below. The first row needs the headings <b>Name</b>, <b>Department</b> and <b>Designation</b>. Add <b>Employee ID</b> if you have it: it appears only in your Excel download, never to employees.</p>
+    <p>For the age group and men and women ranks, also add <b>Age</b> (or Date of birth, or Age group) and <b>Gender</b>. Only the age group is kept, not the age or date of birth.</p>
+    <p><input type="file" id="file" accept=".xlsx,.csv,.tsv,.txt" aria-label="Employee list file"></p>
+    <textarea id="paste" placeholder="Or paste cells here" aria-label="Paste employee list"></textarea>
+    <p id="preview" class="soft" style="margin-top:10px"></p>
+    <button class="go" id="load" disabled>Load list</button>
+  </section>
+
+  <section class="panel" id="stepBox" hidden>
+    <h2>Steps</h2>
+    <p id="stepInfo"></p>
+    <ol>
+      <li>Download the step sheet. It lists everyone, with one column for each day.</li>
+      <li>Type or paste each person's steps for the day. Leave a cell empty if you do not have it yet.</li>
+      <li>Upload it here as often as you like. New numbers are added and changed numbers are corrected.</li>
+    </ol>
+    <p><button id="sheet">Download step sheet</button></p>
+    <p><input type="file" id="stepFile" accept=".xlsx,.csv,.tsv,.txt" aria-label="Step sheet file"></p>
+    <p id="stepPreview" class="soft"></p>
+    <div class="row"><button class="go" id="stepLoad" disabled>Load steps</button><button class="danger" id="noSteps">Delete all steps</button></div>
+  </section>
+
+  <section class="panel" id="catBox" hidden><h2>Categories</h2><p>People can only team up within their own category. Check the designations below. If one is in the wrong category, tap it to move it.</p><p id="left"></p><h3>VP and above</h3><div class="row" id="senior"></div><h3>Below VP</h3><div class="row" id="junior"></div></section>
+
+  <section class="panel"><h2>Groups</h2><div class="scroll"><table id="groups"></table></div></section>
+  <section class="panel"><h2>Start over</h2><p>Deletes every group so everyone is free again. Use it after your trial run. The employee list stays.</p><button class="danger" id="reset">Delete all groups</button></section>
+</main>
+<script type="module" src="/admin.js"></script>
+</body>
+</html>

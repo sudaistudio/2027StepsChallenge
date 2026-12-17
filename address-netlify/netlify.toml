@@ -1,0 +1,8 @@
+# The public web address. Passes every page and tap through to the step-challenge-teams Worker.
+[build]
+  publish = "public"
+[[redirects]]
+  from = "/*"
+  to = "https://step-challenge-teams.xploreai-timepad.workers.dev/:splat"
+  status = 200
+  force = true

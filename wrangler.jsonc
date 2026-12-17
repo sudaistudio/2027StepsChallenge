@@ -1,0 +1,17 @@
+// Step challenge team picker. One Durable Object holds the whole board, so claims are strictly one at a time.
+{
+  "name": "step-challenge-teams",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "durable_objects": { "bindings": [{ "name": "BOARD", "class_name": "Board" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Board"] }],
+  // Secrets (npx wrangler secret put NAME): JOIN_KEY (part of the shared link), ADMIN_KEY (organiser passcode)
+  "observability": { "enabled": true }
+}

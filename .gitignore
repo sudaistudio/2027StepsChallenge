@@ -1,0 +1,20 @@
+node_modules
+.wrangler
+.netlify
+.DS_Store
+~$*
+
+# Private: never commit
+.dev.vars
+organiser-keys.txt
+NOTES-private.md
+prize-proposal/
+
+# Earlier web address, no longer used
+address/
+
+# Employee lists and step sheets are personal data. Only the made-up samples are kept.
+*.xlsx
+!sample-100-employees.xlsx
+!test/sample-employees.xlsx
+!test/sample-steps.xlsx
