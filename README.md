@@ -48,7 +48,7 @@ All names and steps in the pictures and sample files are made up.
 
 ## Run it on your computer
 
-You need [Node.js](https://nodejs.org) 22 or later.
+You need [Node.js](https://nodejs.org) 22.19 or later.
 
 ```bash
 git clone https://github.com/sudaistudio/2027StepsChallenge.git
