@@ -1,7 +1,7 @@
 // The whole board lives in this one object. It handles one request at a time, so a person can never be claimed twice.
 import { DurableObject } from 'cloudflare:workers';
 import { isSenior } from '../public/rank.js';
-import { AGES, LENGTH, START, STREAMS } from '../public/days.js';
+import { AGES, CAP, LENGTH, START, STREAMS } from '../public/days.js';
 
 export const TEAM = 3;
 const HOLD_MS = 5 * 60 * 1000; // a tapped name stays reserved this long after that person's last tap
@@ -25,30 +25,39 @@ export class Board extends DurableObject {
       CREATE TABLE IF NOT EXISTS steps (person INTEGER, day INTEGER, n INTEGER, PRIMARY KEY (person, day)) WITHOUT ROWID;
       INSERT OR IGNORE INTO meta VALUES ('open', 1), ('roster', 1), ('steps', 1), ('sample', 0);
     `);
+    if (!this.rows('PRAGMA table_info(people)').some((c) => c.name === 'loc')) this.sql.exec("ALTER TABLE people ADD COLUMN loc TEXT DEFAULT ''");
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
 
   rows(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
   meta(k) { return this.rows('SELECT v FROM meta WHERE k = ?', k)[0].v; }
 
-  // ---- categories: 1 = VP and above, 0 = below VP. Groups never mix the two. ----
+  // ---- cohorts: 1 = Cohort 1 (VP & above), 0 = Cohort 2 (AVP & below). Groups never mix the two. ----
   bander() {
     const set = new Map(this.rows('SELECT desig, senior FROM bands').map((b) => [b.desig, b.senior]));
     return (desig) => set.get(desig.toLowerCase()) ?? (isSenior(desig) ? 1 : 0);
   }
 
   // ---- what each visitor sees ----
-  shared() {
-    const groups = new Map();
-    for (const m of this.rows('SELECT no, person FROM members ORDER BY no, slot')) {
-      if (!groups.has(m.no)) groups.set(m.no, [m.no]);
-      groups.get(m.no).push(m.person);
+  // Groups are kept in memory between requests, so a tap does not re-read thousands of rows.
+  board() {
+    if (!this.mem) {
+      const groups = new Map();
+      for (const m of this.rows('SELECT no, person FROM members ORDER BY no, slot')) {
+        if (!groups.has(m.no)) groups.set(m.no, [m.no]);
+        groups.get(m.no).push(m.person);
+      }
+      this.mem = { groups, owners: new Map(this.rows('SELECT no, cid FROM groups').map((g) => [g.no, g.cid])) };
     }
+    return this.mem;
+  }
+  shared() {
+    const { groups, owners } = this.board();
     return {
       open: this.meta('open'), roster: this.meta('roster'), groups: [...groups.values()],
       steps: this.rows('SELECT 1 FROM steps LIMIT 1').length ? this.meta('steps') : 0,
       holds: this.rows('SELECT person, cid, slot FROM holds WHERE exp > ?', Date.now()),
-      owners: this.rows('SELECT no, cid FROM groups'),
+      owners: [...owners].map(([no, cid]) => ({ no, cid })),
     };
   }
   // Other people's browser ids never leave the server: each visitor only learns "mine" or "someone else's".
@@ -57,16 +66,43 @@ export class Board extends DurableObject {
     const held = [];
     for (const h of s.holds) h.cid === cid ? (mine[h.slot] = h.person) : held.push(h.person);
     return {
-      v: this.v, open: s.open, roster: s.roster, steps: s.steps, groups: s.groups, held, mine,
+      v: (this.v ||= Date.now()), open: s.open, roster: s.roster, steps: s.steps, groups: s.groups, held, mine,
       myGroups: s.owners.filter((g) => g.cid === cid).map((g) => g.no),
     };
   }
-  changed() {
+  // Tells every open page what changed. Only the difference is sent, so it stays small with thousands of people.
+  changed(before) {
     this.v = Math.max(Date.now(), this.v + 1);
     const s = this.shared();
-    for (const ws of this.ctx.getWebSockets()) {
-      try { ws.send(JSON.stringify(this.view(ws.deserializeAttachment().cid, s))); } catch { /* closing */ }
+    let msg;
+    if (before) {
+      const was = new Set(before.groups.map((g) => g[0])); const now = new Set(s.groups.map((g) => g[0]));
+      const ga = s.groups.filter((g) => !was.has(g[0])); const gr = before.groups.filter((g) => !now.has(g[0])).map((g) => g[0]);
+      const h0 = new Set(before.holds.map((h) => h.person)); const h1 = new Set(s.holds.map((h) => h.person));
+      if (ga.length + gr.length <= 200) {
+        const ha = s.holds.filter((h) => !h0.has(h.person)); const hr = before.holds.filter((h) => !h1.has(h.person));
+        msg = JSON.stringify({ v: this.v, delta: 1, open: s.open, roster: s.roster, steps: s.steps, ga, gr, ha: ha.map((h) => h.person), hr: hr.map((h) => h.person) });
+        // Whoever made the change, or owns what changed, gets their own full picture straight after.
+        const own = (list) => list.map((g) => g.cid);
+        const moved = new Set([...own(ha), ...own(hr), ...own(s.owners.filter((g) => !was.has(g.no))), ...own(before.owners.filter((g) => !now.has(g.no)))]);
+        for (const ws of this.ctx.getWebSockets()) { try { ws.send(msg); } catch { /* closing */ } }
+        for (const cid of moved) {
+          const mine = JSON.stringify(this.view(cid, s));
+          for (const ws of this.ctx.getWebSockets(cid)) { try { ws.send(mine); } catch { /* closing */ } }
+        }
+        return;
+      }
     }
+    msg = JSON.stringify({ v: this.v, reload: 1 });
+    for (const ws of this.ctx.getWebSockets()) {
+      try { ws.send(msg); } catch { /* closing */ }
+    }
+  }
+  // The one-woman rule applies once the list has genders in it.
+  needWoman() { return this.rows("SELECT 1 FROM traits WHERE gender = 'F' LIMIT 1").length > 0; }
+  // Within a cohort the rule holds while any woman of that cohort is still without a group. After that, all-men groups are allowed.
+  womanFree(senior, band) {
+    return this.rows("SELECT DISTINCT p.desig FROM people p JOIN traits t ON t.person = p.id WHERE t.gender = 'F' AND p.id NOT IN (SELECT person FROM members)").some((p) => band(p.desig) === senior);
   }
 
   // ---- scores ----
@@ -75,8 +111,8 @@ export class Board extends DurableObject {
   scores(k) {
     const [from, length] = STREAMS[k] ?? [START, LENGTH];
     const last = this.rows('SELECT MAX(day) AS d FROM steps')[0].d;
-    const players = this.rows(`SELECT m.person AS id, m.no, COALESCE(SUM(s.n), 0) AS total, t.age, t.gender FROM members m
-      LEFT JOIN steps s ON s.person = m.person AND s.day >= ? AND s.day < ? LEFT JOIN traits t ON t.person = m.person GROUP BY m.person`, from, from + length);
+    const players = this.rows(`SELECT m.person AS id, m.no, COALESCE(SUM(MIN(s.n, ?)), 0) AS total, t.age, t.gender FROM members m
+      LEFT JOIN steps s ON s.person = m.person AND s.day >= ? AND s.day < ? LEFT JOIN traits t ON t.person = m.person GROUP BY m.person`, CAP, from, from + length);
     return { days: last ? Math.max(0, Math.min(length, last - from + 1)) : 0, players };
   }
   // One person's ranks. Employees only ever get this for the sample person the organiser has chosen,
@@ -86,8 +122,12 @@ export class Board extends DurableObject {
     const me = players.find((x) => x.id === Number(id));
     if (!me || !days) return null;
     const among = (label, test) => {
-      const set = players.filter(test);
-      return { label, rank: 1 + set.filter((x) => x.total > me.total).length, of: set.length, top: Math.max(...set.map((x) => x.total)), list: set.map((x) => [x.id, x.total]).sort((a, b) => b[1] - a[1]) };
+      const set = players.filter(test).sort((a, b) => b.total - a.total);
+      const rank = (x) => 1 + set.findIndex((y) => y.total === x.total);
+      // The top 100, and this person if they are further down
+      const list = set.slice(0, 100).map((x) => [x.id, x.total, rank(x)]);
+      if (!list.some((x) => x[0] === me.id)) list.push([me.id, me.total, rank(me)]);
+      return { label, rank: rank(me), of: set.length, top: set[0].total, list };
     };
     const sex = { M: 'Men', F: 'Women' }[me.gender];
     const age = me.age === null ? null : AGES[me.age];
@@ -99,27 +139,32 @@ export class Board extends DurableObject {
       both: age && sex && among(`${sex}, age ${age}`, (x) => x.age === me.age && x.gender === me.gender),
     };
   }
-  loadSteps(list) {
+  totals() {
+    const last = this.rows('SELECT MAX(day) AS d FROM steps')[0].d;
+    const days = ([from, length]) => (last ? Math.max(0, Math.min(length, last - from + 1)) : 0);
+    const cols = STREAMS.map(([f, n], k) => `SUM(CASE WHEN day >= ${f} AND day < ${f + n} THEN MIN(n, ${CAP}) ELSE 0 END) AS s${k}`).join(', ');
+    const rows = this.rows(`SELECT person, SUM(MIN(n, ${CAP})) AS t, ${cols} FROM steps GROUP BY person ORDER BY person`);
+    return { ids: rows.map((r) => r.person), all: { days: days([START, LENGTH]), t: rows.map((r) => r.t) }, streams: STREAMS.map((x, k) => ({ days: days(x), t: rows.map((r) => r[`s${k}`]) })) };
+  }
+  // more = further parts of the same sheet are on their way, so pages are told only at the end
+  loadSteps(list, more) {
     if (!Array.isArray(list) || !list.length) throw new Refuse('No steps found in that file.');
     const byEmp = new Map(); const byName = new Map();
     for (const p of this.rows('SELECT id, name, emp FROM people')) {
       if (p.emp) byEmp.set(p.emp.toLowerCase(), p.id);
       const k = p.name.toLowerCase(); byName.set(k, byName.has(k) ? null : p.id); // null = two people share the name
     }
-    const now = new Map(this.rows('SELECT person, day, n FROM steps').map((s) => [`${s.person}:${s.day}`, s.n]));
     const unknown = []; const bad = []; const who = new Set(); let saved = 0;
     for (const r of list) {
       const id = (r.emp && byEmp.get(clean(r.emp).toLowerCase())) || (!r.emp && byName.get(clean(r.name).toLowerCase()));
       if (!id) { unknown.push(clean(r.name) || clean(r.emp)); continue; }
       for (const [day, n] of r.days) {
         if (!Number.isInteger(day) || day < START || day >= START + LENGTH || !Number.isFinite(n) || n < 0 || n > 150000) { bad.push(clean(r.name) || clean(r.emp)); continue; }
-        who.add(id); const v = Math.round(n);
-        if (now.get(`${id}:${day}`) === v) continue;
-        this.sql.exec('INSERT INTO steps VALUES (?, ?, ?) ON CONFLICT (person, day) DO UPDATE SET n = excluded.n', id, day, v); saved++;
+        who.add(id);
+        if (this.sql.exec('INSERT INTO steps VALUES (?, ?, ?) ON CONFLICT (person, day) DO UPDATE SET n = excluded.n WHERE n != excluded.n', id, day, Math.round(n)).rowsWritten) saved++;
       }
     }
-    if (!who.size) throw new Refuse('No steps could be matched to your employee list. Check the Employee IDs and the dates.');
-    this.sql.exec("UPDATE meta SET v = v + 1 WHERE k = 'steps'");
+    if (!more) this.sql.exec("UPDATE meta SET v = v + 1 WHERE k = 'steps'");
     return { stepPeople: who.size, saved, unknown: [...new Set(unknown)], bad: [...new Set(bad)] };
   }
 
@@ -129,7 +174,7 @@ export class Board extends DurableObject {
     const next = this.rows('SELECT MIN(exp) AS t FROM holds')[0].t;
     if (next) await this.ctx.storage.setAlarm(next + 50);
   }
-  async alarm() { if (this.sweep()) this.changed(); await this.schedule(); }
+  async alarm() { const before = this.shared(); if (this.sweep()) this.changed(before); await this.schedule(); }
 
   // ---- what employees can do ----
   act(cid, { do: what, id, slot, no }) {
@@ -145,7 +190,10 @@ export class Board extends DurableObject {
       const band = this.bander();
       const mine = band(this.rows('SELECT desig FROM people WHERE id = ?', id)[0].desig);
       const others = this.rows('SELECT p.desig FROM holds h JOIN people p ON p.id = h.person WHERE h.cid = ? AND h.slot != ? AND h.person != ?', cid, slot, id);
-      if (others.some((o) => band(o.desig) !== mine)) throw new Refuse('A group must be all VP and above, or all below VP.');
+      if (others.some((o) => band(o.desig) !== mine)) throw new Refuse('Everyone in a group must be from the same cohort.');
+      const women = this.rows("SELECT COUNT(*) AS n FROM holds h JOIN traits t ON t.person = h.person WHERE t.gender = 'F' AND h.cid = ? AND h.slot != ? AND h.person != ?", cid, slot, id)[0].n
+        + this.rows("SELECT 1 FROM traits WHERE person = ? AND gender = 'F'", id).length;
+      if (others.length === TEAM - 1 && !women && this.womanFree(mine, band)) throw new Refuse('Each group needs at least one woman while women in your cohort are still free. Please pick a woman for the last place.');
       this.sql.exec('DELETE FROM holds WHERE cid = ? AND (slot = ? OR person = ?)', cid, slot, id);
       this.sql.exec('INSERT INTO holds VALUES (?, ?, ?, 0)', id, cid, slot);
       this.sql.exec('UPDATE holds SET exp = ? WHERE cid = ?', Date.now() + HOLD_MS, cid);
@@ -157,9 +205,11 @@ export class Board extends DurableObject {
       const picks = this.rows('SELECT h.person, h.slot, p.desig FROM holds h JOIN people p ON p.id = h.person WHERE h.cid = ? ORDER BY h.slot', cid);
       if (picks.length !== TEAM) throw new Refuse(`Your picks were released after 5 minutes. Please choose ${TEAM} people again.`);
       const band = this.bander();
-      if (new Set(picks.map((p) => band(p.desig))).size > 1) throw new Refuse('A group must be all VP and above, or all below VP.');
+      if (new Set(picks.map((p) => band(p.desig))).size > 1) throw new Refuse('Everyone in a group must be from the same cohort.');
+      if (!this.rows("SELECT 1 FROM holds h JOIN traits t ON t.person = h.person WHERE h.cid = ? AND t.gender = 'F'", cid).length && this.womanFree(band(picks[0].desig), band)) throw new Refuse('Each group needs at least one woman while women in your cohort are still free.');
       const g = this.rows('INSERT INTO groups (cid, at) VALUES (?, ?) RETURNING no', cid, Date.now())[0];
       for (const p of picks) this.sql.exec('INSERT INTO members VALUES (?, ?, ?)', p.person, g.no, p.slot);
+      const mem = this.board(); mem.groups.set(g.no, [g.no, ...picks.map((p) => p.person)]); mem.owners.set(g.no, cid);
       this.sql.exec('DELETE FROM holds WHERE cid = ?', cid);
       return { formed: g.no };
     } else if (what === 'undo') {
@@ -171,12 +221,13 @@ export class Board extends DurableObject {
   removeGroup(no) {
     this.sql.exec('DELETE FROM members WHERE no = ?', no);
     this.sql.exec('DELETE FROM groups WHERE no = ?', no);
+    this.mem = null;
   }
 
   // ---- what the organiser can do ----
-  loadRoster(list) {
+  loadRoster(list, cats) {
     if (!Array.isArray(list) || !list.length) throw new Refuse('No names found in that list.');
-    if (list.length > 3000) throw new Refuse('That list is too long (3,000 people at most).');
+    if (list.length > 20000) throw new Refuse('That list is too long (20,000 people at most).');
     const seen = new Set();
     const repeats = [];
     const traits = new Map();
@@ -188,7 +239,7 @@ export class Board extends DurableObject {
     const known = new Map();
     for (const p of this.rows('SELECT * FROM people')) known.set(full(p), [...(known.get(full(p)) ?? []), p]);
     for (const row of list) {
-      const p = { name: clean(row.name), dept: clean(row.dept) || 'Other', desig: clean(row.desig) || 'Other', emp: clean(row.emp) };
+      const p = { name: clean(row.name), dept: clean(row.dept) || 'Other', desig: clean(row.desig) || 'Other', emp: clean(row.emp), loc: clean(row.loc) };
       if (!p.name) continue;
       const ukey = (p.emp ? `#${p.emp}` : `${p.name}|${p.dept}|${p.desig}`).toLowerCase();
       if (seen.has(ukey)) { repeats.push(p.name); continue; }
@@ -198,9 +249,9 @@ export class Board extends DurableObject {
       if (old?.length === 1 && incoming.get(full(p)).size === 1 && old[0].ukey !== ukey && !this.rows('SELECT 1 FROM people WHERE ukey = ?', ukey).length) {
         this.sql.exec('UPDATE people SET ukey = ? WHERE id = ?', ukey, old[0].id);
       }
-      this.sql.exec(`INSERT INTO people (ukey, name, dept, desig, emp) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT (ukey) DO UPDATE SET name = excluded.name, dept = excluded.dept, desig = excluded.desig, emp = excluded.emp`,
-        ukey, p.name, p.dept, p.desig, p.emp);
+      this.sql.exec(`INSERT INTO people (ukey, name, dept, desig, emp, loc) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT (ukey) DO UPDATE SET name = excluded.name, dept = excluded.dept, desig = excluded.desig, emp = excluded.emp, loc = excluded.loc`,
+        ukey, p.name, p.dept, p.desig, p.emp, p.loc);
     }
     if (!seen.size) throw new Refuse('No names found in that list.');
     // Anyone missing from the new list goes, unless they are already in a group.
@@ -217,6 +268,10 @@ export class Board extends DurableObject {
       this.sql.exec(`INSERT INTO traits VALUES (?, ?, ?) ON CONFLICT (person) DO UPDATE SET
         age = COALESCE(excluded.age, age), gender = COALESCE(excluded.gender, gender)`, ids.get(ukey), t.age, t.gender);
     }
+    // The file's own Category column, one answer per designation
+    for (const [desig, senior] of Object.entries(cats ?? {})) {
+      if (clean(desig)) this.sql.exec('INSERT INTO bands VALUES (?, ?) ON CONFLICT (desig) DO UPDATE SET senior = excluded.senior', clean(desig).toLowerCase(), senior ? 1 : 0);
+    }
     this.sql.exec("UPDATE meta SET v = 0 WHERE k = 'sample'"); // the score card lists people by age group and gender, so a new list always hides it
     this.sql.exec("UPDATE meta SET v = v + 1 WHERE k = 'roster'");
     return { loaded: seen.size, repeats, kept };
@@ -226,21 +281,25 @@ export class Board extends DurableObject {
     return {
       open: this.meta('open'), joinKey: this.env.JOIN_KEY, watching: this.ctx.getWebSockets().length,
       days: this.scores().days,
-      people: this.rows(`SELECT p.id, p.name, p.dept, p.desig, p.emp, m.no, m.slot, t.age, t.gender, (SELECT SUM(n) FROM steps s WHERE s.person = p.id) AS total
+      people: this.rows(`SELECT p.id, p.name, p.dept, p.desig, p.emp, p.loc, m.no, m.slot, t.age, t.gender, (SELECT SUM(MIN(n, ${CAP})) FROM steps s WHERE s.person = p.id) AS total
         FROM people p LEFT JOIN members m ON m.person = p.id LEFT JOIN traits t ON t.person = p.id ORDER BY p.name`).map((p) => ({ ...p, senior: band(p.desig) })),
       groups: this.rows('SELECT no, at FROM groups ORDER BY no'),
     };
   }
   admin(what, body) {
+    // A light check the organiser page makes, so it only fetches the whole list when something changed
+    if (what === 'pulse') return { pulse: [this.rows('SELECT COUNT(*) AS n, MAX(no) AS m FROM groups')[0], this.meta('roster'), this.meta('steps'), this.meta('open')].map((x) => JSON.stringify(x)).join(), watching: this.ctx.getWebSockets().length };
+    const before = what === 'state' || what === 'sheet' || what === 'score' ? null : this.shared();
     let extra = {};
-    if (what === 'roster') extra = this.loadRoster(body.people);
-    else if (what === 'steps') extra = this.loadSteps(body.rows);
+    this.mem = null;
+    if (what === 'roster') extra = this.loadRoster(body.people, body.cats);
+    else if (what === 'steps') { extra = this.loadSteps(body.rows, body.more); if (body.more) return extra; }
     else if (what === 'score') return { score: this.score(Number(body.id), body.stream) };
     else if (what === 'sample') {
       this.sql.exec("UPDATE meta SET v = ? WHERE k = 'sample'", Number(body.id) || 0);
       this.sql.exec("UPDATE meta SET v = v + 1 WHERE k = 'steps'");
     }
-    else if (what === 'sheet') return { ...this.adminView(), cells: this.rows('SELECT person, day, n FROM steps') };
+    else if (what === 'sheet') return { ...this.adminView(), cells: this.rows('SELECT person, day, n FROM steps').map((c) => [c.person, c.day, c.n]) };
     else if (what === 'nosteps') { this.sql.exec('DELETE FROM steps'); this.sql.exec("UPDATE meta SET v = v + 1 WHERE k = 'steps'"); }
     else if (what === 'open') {
       this.sql.exec("UPDATE meta SET v = ? WHERE k = 'open'", body.open ? 1 : 0);
@@ -254,7 +313,7 @@ export class Board extends DurableObject {
     else if (what === 'reset') {
       for (const t of ['members', 'groups', 'holds', "sqlite_sequence WHERE name = 'groups'"]) this.sql.exec(`DELETE FROM ${t}`);
     } else if (what !== 'state') throw new Refuse('Unknown action.');
-    if (what !== 'state') this.changed();
+    if (what !== 'state') this.changed(before);
     return { ...this.adminView(), ...extra };
   }
 
@@ -268,20 +327,21 @@ export class Board extends DurableObject {
         return Response.json(this.ctx.storage.transactionSync(() => this.admin(path.slice(11), body)));
       }
       if (path === '/api/people') {
-        const band = this.bander();
-        return Response.json({ roster: this.meta('roster'), people: this.rows('SELECT id, name, dept, desig FROM people ORDER BY name COLLATE NOCASE').map((p) => ({ ...p, senior: band(p.desig) })) });
+        // Compact: each department, designation and location is written once, and people point at them by number.
+        const band = this.bander(); const lists = [[], [], []]; const at = [new Map(), new Map(), new Map()];
+        const no = (i, v) => { if (!at[i].has(v)) { at[i].set(v, lists[i].length); lists[i].push(v); } return at[i].get(v); };
+        const people = this.rows('SELECT p.id, p.name, p.dept, p.desig, p.loc, t.age, t.gender FROM people p LEFT JOIN traits t ON t.person = p.id ORDER BY p.name COLLATE NOCASE')
+          .map((p) => [p.id, p.name, no(0, p.dept), no(1, p.desig), no(2, p.loc ?? ''), { F: 1, M: 2 }[p.gender] ?? 0, p.age ?? -1, band(p.desig)]);
+        return Response.json({ roster: this.meta('roster'), woman: this.needWoman() ? 1 : 0, depts: lists[0], desigs: lists[1], locs: lists[2], people });
       }
-      if (path === '/api/scores') {
-        const one = (k) => { const { days, players } = this.scores(k); return { days, totals: Object.fromEntries(players.map((p) => [p.id, p.total])) }; };
-        return Response.json({ ...one(), streams: STREAMS.map((_, k) => one(k)) });
-      }
+      if (path === '/api/scores') return Response.json(this.totals());
       if (path === '/api/sample') return Response.json(this.score(this.meta('sample'), url.searchParams.get('stream') ?? undefined));
       const cid = request.headers.get('x-client') || url.searchParams.get('c') || '';
       if (!/^[\w-]{16,64}$/.test(cid)) throw new Refuse('Please reload the page.');
       if (path === '/api/live') {
         if (request.headers.get('upgrade') !== 'websocket') return new Response('Expected a live connection', { status: 426 });
         const [client, server] = Object.values(new WebSocketPair());
-        this.ctx.acceptWebSocket(server);
+        this.ctx.acceptWebSocket(server, [cid]);
         server.serializeAttachment({ cid });
         server.send(JSON.stringify(this.view(cid)));
         return new Response(null, { status: 101, webSocket: client });
@@ -289,15 +349,17 @@ export class Board extends DurableObject {
       if (path === '/api/state') return Response.json(this.view(cid));
       if (path === '/api/act' && request.method === 'POST') {
         const body = await request.json();
+        const before = this.shared();
         let out;
         try {
           out = this.ctx.storage.transactionSync(() => this.act(cid, body));
         } catch (e) {
+          this.mem = null; // re-read after anything that was rolled back
           if (!(e instanceof Refuse)) throw e;
           return Response.json({ error: e.message, state: this.view(cid) }, { status: 409 });
         }
         await this.schedule();
-        this.changed();
+        this.changed(before);
         return Response.json({ ...out, state: this.view(cid) });
       }
       return Response.json({ error: 'Not found.' }, { status: 404 });

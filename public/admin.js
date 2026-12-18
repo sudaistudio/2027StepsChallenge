@@ -1,4 +1,4 @@
-import { AGES, LENGTH, START, ageGroup, dayName } from './days.js';
+import { AGES, CAP, LENGTH, START, ageGroup, dayName } from './days.js';
 import { bySeniority } from './rank.js';
 import { readXlsx, writeXlsx } from './xlsx.js';
 
@@ -17,7 +17,8 @@ async function call(what, body = {}) {
   const res = await fetch(`/api/admin/${what}`, { method: 'POST', headers: { 'x-key': key, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const out = await res.json();
   if (!res.ok) throw Object.assign(new Error(out.error), { status: res.status });
-  A = out; draw(); return out;
+  if (out.people) { A = out; draw(); }
+  return out;
 }
 const tell = (p) => p.catch((e) => { toast(e.message, true); return null; });
 
@@ -27,7 +28,7 @@ const teams = () => {
   for (const p of A.people) if (p.no) by.get(p.no).who[p.slot] = p;
   return [...by.values()];
 };
-const BAND = ['Below VP', 'VP and above'];
+const BAND = ['Cohort 2 (AVP & below)', 'Cohort 1 (VP & above)'];
 const category = (g) => (new Set(g.who.map((p) => p.senior)).size > 1 ? 'Mixed: please check' : BAND[g.who[0].senior]);
 function draw() {
   $('gate').hidden = true; $('desk').hidden = false;
@@ -45,10 +46,14 @@ function draw() {
       .map((d) => el('button', { textContent: `${d} (${size[d].n})`, onclick: () => tell(call('band', { desig: d, senior: !v })) })));
   }
   const total = [1, 0].map((v) => A.people.filter((p) => p.senior === v).length);
-  const spare = (n) => (n % 3 ? `${n % 3} will be left over` : 'nobody left over');
-  $('left').textContent = `In groups of three: VP and above has ${total[0]} people (${spare(total[0])}). Below VP has ${total[1]} people (${spare(total[1])}).`;
+  const women = [1, 0].map((v) => A.people.filter((p) => p.senior === v && p.gender === 'F').length);
+  const freeW = [1, 0].map((v) => A.people.filter((p) => p.senior === v && p.gender === 'F' && !p.no).length);
+  const rule = women[0] + women[1] > 0;
+  const one = (k) => `${BAND[1 - k]} has ${total[k]} people${rule ? `, ${women[k]} of them women (${freeW[k]} still free)` : ''}${total[k] % 3 ? `; ${total[k] % 3} will be left over` : ''}`;
+  $('left').textContent = `${one(0)}. ${one(1)}.${rule ? ' A group needs at least one woman while any woman in its cohort is still free. After that, all-men groups are allowed.' : ''}`;
   const list = teams();
-  $('groups').replaceChildren(...(list.length ? list.map((g) => el('tr', {}, el('td', {}, el('b', { textContent: `Group ${g.no}` }), el('span', { textContent: category(g) })),
+  $('groupNote').textContent = list.length > 200 ? `Showing the latest 200 of ${list.length} groups. The Excel download has all of them.` : '';
+  $('groups').replaceChildren(...(list.length ? list.slice(-200).reverse().map((g) => el('tr', {}, el('td', {}, el('b', { textContent: `Group ${g.no}` }), el('span', { textContent: category(g) })),
     ...g.who.map((p) => el('td', {}, p.name, el('span', { textContent: `${p.desig}, ${p.dept}` }))),
     el('td', {}, el('button', { className: 'plain danger', textContent: 'Remove', onclick: () => { if (confirm(`Remove Group ${g.no}? Its members become free again.`)) tell(call('remove', { no: g.no })); } }))))
     : [el('tr', {}, el('td', { textContent: 'No groups yet.' }))]));
@@ -60,6 +65,8 @@ const HEADS = {
   age: /\bage\b/i,
   gender: /gender|\bsex\b/i,
   emp: /(emp|staff|personnel|pers)\w*[\s._-]*(id|code|no|num)|^\s*(id|code|sap id|user id)\s*$/i, // never "Sr No"
+  cat: /categor/i,
+  loc: /location|branch|office\b|city/i,
   dept: /dep(artmen)?t|function|team|vertical/i,
   desig: /desig|title|grade|level|band|position/i,
   name: /name/i,
@@ -70,7 +77,7 @@ function toPeople(rows) {
   const cols = {};
   const used = new Set();
   // "Department Name" must count as department, so name is matched last.
-  for (const k of ['dob', 'age', 'gender', 'dept', 'desig', 'name', 'emp']) {
+  for (const k of ['dob', 'age', 'gender', 'cat', 'loc', 'dept', 'desig', 'name', 'emp']) {
     const ok = (strict) => rows[at].findIndex((c, i) => !used.has(i) && HEADS[k].test(c) && (!strict || !/manager|report|supervisor/i.test(c)));
     cols[k] = ok(true);
     if (cols[k] >= 0) used.add(cols[k]);
@@ -80,13 +87,13 @@ function toPeople(rows) {
     .map((r) => Object.fromEntries(Object.entries(cols).map(([k, i]) => [k, i < 0 ? '' : String(r[i] ?? '').trim()])))
     .map(({ dob, age, gender, ...p }) => ({ ...p, age: ageOf(age, dob), gender: /^(m|male|man)$/i.test(gender) ? 'M' : /^(f|female|woman)$/i.test(gender) ? 'F' : null }));
 }
-// "34", "26-35", "26 to 35" and "46 and above" all work. Date of birth is turned into an age on 1 January 2027 here, and goes no further.
+// "34", "26-35", "26 to 35" and "46 and above" all work. Age is as on 31 December 2026: a date of birth is turned into that age here, and goes no further.
 function ageOf(age, dob) {
   const n = Number(age.match(/\d+/)?.[0] ?? NaN);
   if (/(below|under|less|<|up ?to)/i.test(age) && n <= 26) return 0;
   if (n >= 0 && n < 100) return ageGroup(/(>|above|over|more than)\s*\d/i.test(age) ? n + 1 : n);
   const day = toDay(dob);
-  return day === null ? null : ageGroup(2027 - new Date(day * 864e5).getUTCFullYear() - (new Date(day * 864e5).toISOString().slice(5, 10) > '01-01' ? 1 : 0));
+  return day === null ? null : ageGroup(2026 - new Date(day * 864e5).getUTCFullYear()); // by 31 December everyone has had that year's birthday
 }
 // Dates as Excel stores them (a number), or written 2027-01-05, 05/01/2027 (day first), 5 Jan 2027 or 5-Jan.
 function toDay(v) {
@@ -120,7 +127,8 @@ async function preview(get) {
     const count = (k) => new Set(pending.map((p) => p[k])).size;
     const eg = pending[0];
     if (!eg) throw new Error('No names found under the headings.');
-    $('preview').textContent = `Found ${pending.length} people, ${count('dept')} departments, ${count('desig')} designations. First one: ${eg.name}, ${eg.desig}, ${eg.dept}. Age group found for ${pending.filter((p) => p.age !== null).length}, gender for ${pending.filter((p) => p.gender).length}.`;
+    const women = pending.filter((p) => p.gender === 'F').length;
+    $('preview').textContent = `Found ${pending.length} people, ${count('dept')} departments, ${count('desig')} designations, ${pending.some((p) => p.loc) ? count('loc') : 'no'} office locations. First one: ${eg.name}, ${eg.desig}, ${eg.dept}. Age band found for ${pending.filter((p) => p.age !== null).length}, gender for ${pending.filter((p) => p.gender).length} (${women} women).${pending.some((p) => p.cat) ? ' Cohorts are taken from the Category column.' : ''}${women ? ' Groups will need at least one woman while women in the cohort are free.' : ''}`;
     $('load').disabled = false;
   } catch (e) { pending = null; $('preview').textContent = e.message === 'not a zip' ? 'That file could not be read. Save it as .xlsx or .csv and try again.' : e.message; }
 }
@@ -161,17 +169,23 @@ $('stepFile').onchange = async () => {
   } catch (e) { $('stepPreview').textContent = e.message === 'not a zip' ? 'That file could not be read. Save it as .xlsx or .csv and try again.' : e.message; }
 };
 $('stepLoad').onclick = async () => {
-  const out = stepRows && await tell(call('steps', { rows: stepRows })); if (!out) return;
+  if (!stepRows) return;
+  const out = { stepPeople: 0, saved: 0, unknown: [], bad: [] };
+  for (let i = 0; i < stepRows.length; i += 500) { // in parts, so a sheet for thousands of people goes through
+    $('stepPreview').textContent = `Loading… ${Math.min(i + 500, stepRows.length)} of ${stepRows.length} people`;
+    const part = await tell(call('steps', { rows: stepRows.slice(i, i + 500), more: i + 500 < stepRows.length })); if (!part) return;
+    out.stepPeople += part.stepPeople; out.saved += part.saved; out.unknown.push(...part.unknown); out.bad.push(...part.bad);
+  }
   stepRows = null; $('stepLoad').disabled = true; $('stepFile').value = '';
   const some = (l) => l.slice(0, 8).join(', ') + (l.length > 8 ? ` and ${l.length - 8} more` : '');
-  $('stepPreview').textContent = [`Steps loaded for ${out.stepPeople} people. ${out.saved} numbers are new or changed.`,
+  $('stepPreview').textContent = [out.stepPeople ? `Steps loaded for ${out.stepPeople} people. ${out.saved} numbers are new or changed. At most ${CAP.toLocaleString('en-IN')} steps a day count for each person; the number you loaded is kept as it is.` : 'No steps could be matched to your employee list. Check the Employee IDs and the dates.',
     out.unknown.length && `Not on the employee list, so skipped: ${some(out.unknown)}.`,
     out.bad.length && `Skipped numbers that are not valid steps (0 to 1,50,000 a day) for: ${some(out.bad)}.`].filter(Boolean).join(' ');
 };
 $('noSteps').onclick = () => { if (prompt('This deletes everyone\'s steps and cannot be undone. Type DELETE to go ahead.') === 'DELETE') tell(call('nosteps').then(() => toast('All steps deleted.'))); };
 $('sheet').onclick = async () => {
   const out = await tell(call('sheet')); if (!out) return;
-  const have = new Map(out.cells.map((c) => [`${c.person}:${c.day}`, c.n])); const days = Array.from({ length: LENGTH }, (_, i) => START + i);
+  const have = new Map(out.cells.map(([person, day, n]) => [`${person}:${day}`, n])); const days = Array.from({ length: LENGTH }, (_, i) => START + i);
   save([{ name: 'Steps', rows: [['Employee ID', 'Name', 'Department', 'Group', ...days.map(dayName)],
     ...A.people.map((p) => [p.emp, p.name, p.dept, p.no ?? '', ...days.map((d) => have.get(`${p.id}:${d}`) ?? '')])] }], 'You Matter step sheet');
 };
@@ -183,7 +197,11 @@ $('paste').oninput = () => { if ($('paste').value.trim()) preview(async () => to
 $('load').onclick = async () => {
   if (!pending) return;
   if (A.people.length && !confirm('Replace the current employee list? People already in a group stay in it.')) return;
-  const out = await tell(call('roster', { people: pending }));
+  // The file's Category column decides VP and above or below VP, one answer for each designation.
+  const votes = {};
+  for (const p of pending) if (p.cat) { votes[p.desig] ??= [0, 0]; votes[p.desig][/above/i.test(p.cat) && !/below/i.test(p.cat) ? 1 : 0]++; }
+  const cats = Object.fromEntries(Object.entries(votes).map(([d, [low, high]]) => [d, high > low]));
+  const out = await tell(call('roster', { people: pending.map(({ cat, ...p }) => p), cats }));
   if (!out) return;
   pending = null; $('load').disabled = true; $('paste').value = ''; $('file').value = '';
   $('preview').textContent = [`${out.loaded} people loaded.`,
@@ -196,17 +214,18 @@ $('excel').onclick = async () => {
   if (!(await tell(call('state')))) return;
   const when = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const four = (p) => [p?.name ?? '', p?.emp ?? '', p?.dept ?? '', p?.desig ?? ''];
+  const office = (p) => p?.loc ?? '';
   const heads = [1, 2, 3].flatMap((n) => [`Member ${n}`, `Employee ID ${n}`, `Department ${n}`, `Designation ${n}`]);
   const list = teams();
   const avg = (n) => (A.days ? Math.round(n / A.days) : 0);
   const more = (p) => [BAND[p.senior], p.age === null ? '' : AGES[p.age], { M: 'Male', F: 'Female' }[p.gender] ?? '', p.total ?? 0, avg(p.total ?? 0)];
-  const extra = ['Category', 'Age group', 'Gender', 'Total steps', 'Average per day'];
+  const extra = ['Cohort', 'Age group', 'Gender', 'Total steps', 'Average per day'];
   const sums = list.map((g) => ({ g, n: g.who.reduce((t, p) => t + (p.total ?? 0), 0) })).sort((a, b) => b.n - a.n);
   save([
-    { name: 'Group ranking', rows: [['Rank', 'Group', 'Category', 'Total steps', 'Average per day', 'Members'], ...sums.map(({ g, n }) => [1 + sums.filter((x) => x.n > n).length, g.no, category(g), n, avg(n), g.who.map((p) => p.name).join(', ')])] },
-    { name: 'Groups', rows: [['Group', 'Category', ...heads, 'Formed on (IST)'], ...list.map((g) => [g.no, category(g), ...[0, 1, 2].flatMap((i) => four(g.who[i])), when(g.at)])] },
-    { name: 'Members', rows: [['Group', 'Name', 'Employee ID', 'Department', 'Designation', ...extra, 'Formed the group'], ...list.flatMap((g) => g.who.map((p, i) => [g.no, ...four(p), ...more(p), i ? '' : 'Yes']))] },
-    { name: 'Not in a group', rows: [['Name', 'Employee ID', 'Department', 'Designation', 'Category'], ...A.people.filter((p) => !p.no).map((p) => [...four(p), BAND[p.senior]])] },
+    { name: 'Group ranking', rows: [['Rank', 'Group', 'Cohort', 'Total steps', 'Average per day', 'Members'], ...sums.map(({ g, n }) => [1 + sums.filter((x) => x.n > n).length, g.no, category(g), n, avg(n), g.who.map((p) => p.name).join(', ')])] },
+    { name: 'Groups', rows: [['Group', 'Cohort', ...heads, 'Formed on (IST)'], ...list.map((g) => [g.no, category(g), ...[0, 1, 2].flatMap((i) => four(g.who[i])), when(g.at)])] },
+    { name: 'Members', rows: [['Group', 'Name', 'Employee ID', 'Department', 'Designation', 'Office location', ...extra, 'Formed the group'], ...list.flatMap((g) => g.who.map((p, i) => [g.no, ...four(p), office(p), ...more(p), i ? '' : 'Yes']))] },
+    { name: 'Not in a group', rows: [['Name', 'Employee ID', 'Department', 'Designation', 'Office location', 'Cohort', 'Gender'], ...A.people.filter((p) => !p.no).map((p) => [...four(p), office(p), BAND[p.senior], { M: 'Male', F: 'Female' }[p.gender] ?? ''])] },
   ], 'You Matter 2027 Step Challenge groups');
 };
 $('toggle').onclick = () => tell(call('open', { open: !A.open }));
@@ -218,4 +237,9 @@ async function open() {
 }
 $('enter').onsubmit = (e) => { e.preventDefault(); key = $('pass').value.trim(); open(); };
 if (key) open();
-setInterval(() => { if (A && !document.hidden) call('state').catch(() => {}); }, 10000);
+// A light check every 10 seconds; the whole list is fetched again only when something has changed.
+let pulse = '';
+setInterval(async () => {
+  if (!A || document.hidden) return;
+  try { const p = await call('pulse'); if (pulse && p.pulse !== pulse) await call('state'); pulse = p.pulse; } catch { /* next time */ }
+}, 10000);

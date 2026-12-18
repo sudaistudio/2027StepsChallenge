@@ -11,8 +11,11 @@ All names and steps in the pictures and sample files are made up.
 ## What it does
 
 **For employees**
-- **Form a group:** tap Form group, then Department, Designation and Name. People already in a group are shown in a different colour.
-- **Two categories:** VP and above, and below VP. A group cannot mix them.
+- **Form a group:** tap Form group, choose the category, then find people by typing a name or by filtering on Gender, Age band, Current department, Office location and Designation. People already in a group are shown in a different colour.
+- **Two cohorts:** Cohort 1 (VP & above) and Cohort 2 (AVP & below), taken from the list's Category column. A group cannot mix them.
+- **One woman in every group:** once two people are picked without a woman, only women can take the last place, and the server refuses a group without one. When every woman in a cohort is in a group, the people left in that cohort may form all-men groups.
+- **Office location:** Corporate Office locations are listed first, then the rest in alphabetical order.
+- **No duplicate booking:** a person can be in one group only. The server handles one tap at a time, so two people can never take the same name.
 - **Streams:** tap Stream 1, 2, 3, 4 or All Streams, and every score below changes to match.
 - **Group dashboard:** groups ranked by steps, with total steps and average per day. Tap a group to see each member.
 - **Score card:** one example person's rank among everyone, in their age group, among men or women, and in the two combined. Tap a rank to see all the names.
@@ -39,10 +42,14 @@ All names and steps in the pictures and sample files are made up.
 |---|---|---|
 | Name | Yes | |
 | Department | Yes | |
-| Designation | Yes | Sets the category: VP and above, or below VP |
+| Designation | Yes | Sets the category (VP and above, or below VP) when there is no Category column |
+| Category | Optional | "VP & Above" or anything else. When present it decides each designation's category |
+| Office Location | For the location filter | |
 | Employee ID | Recommended | Matches people to their steps. Appears only in the organiser's Excel download |
-| Age, Date of birth or Age group | For age ranks | Only the age group is stored: 0 to 25, 26 to 35, 36 to 45, 46 and above |
-| Gender | For men and women ranks | |
+| Age, Date of birth or Age band | For the age filter and age ranks | Age is as on 31 December 2026. Only the band is stored: 0 to 25, 26 to 35, 36 to 45, 46 and above |
+| Gender | For the gender filter, the one-woman rule and the men and women ranks | The one-woman rule switches on when the list has at least one woman in it |
+
+Other columns, such as email, are ignored and never leave the organiser's browser. The list can hold up to 20,000 people.
 
 **Steps:** use the step sheet from the organiser page (one row per person, one column per day). A list with the columns Employee ID, Date and Steps also works.
 
@@ -100,15 +107,17 @@ Both are for your own computer only and **wipe the local data**. `npm test` refu
 - A tapped name is held for 5 minutes after the last tap, then released.
 - Whoever forms a group can undo it from the same browser until steps are loaded or group forming is closed. The organiser can remove any group.
 - Only people in a group are ranked. Equal totals share a rank.
+- At most 20,000 steps a day count for each person (`CAP` in `public/days.js`). The number that was loaded is kept as it is, and appears unchanged in the step sheet.
 - An average divides by the days loaded so far in the chosen stream, so everyone is divided by the same number.
 - Uploading a new employee list never disturbs people already in a group. It also hides the example score card, so a real person's age group is not shown by accident.
 - If a network blocks live connections, the page refreshes every 8 seconds instead.
 
 ## Privacy
 
-- Anyone with the link can see names, departments, designations and steps. Share it only with the people taking part.
+- Anyone with the link can see names, departments, designations, office locations and steps. Share it only with the people taking part.
+- Gender and age band are sent to the page so that people can filter by them, so anyone with the link can work them out for any name.
 - There is no login, so a person can pick any name as "You".
-- Age group and gender are not shown, except for the one person on the example score card and the names in that person's categories.
+- Employee IDs, ages, dates of birth and email addresses are never sent to employees.
 - **Never commit a real employee list, step sheet or key to this repository.** `.gitignore` blocks `.xlsx` files (except the made-up samples) and the key files.
 
 ## What is where

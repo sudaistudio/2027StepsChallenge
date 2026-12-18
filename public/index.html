@@ -21,7 +21,7 @@
   <div id="stage"><h1 aria-label="Welcome 2027 Step Challenge"><span aria-hidden="true">Welcome 2027</span> <span aria-hidden="true">Step Challenge</span></h1></div>
   <div class="hero">
     <p class="when" id="when"></p>
-    <p style="--i:2">Form a group of three: you and two colleagues from your category, in any department.</p>
+    <p style="--i:2" id="how">Form a group of three: you and two colleagues from your cohort, in any department.</p>
     <button class="go" id="start" style="--i:3">Form group</button>
     <p class="soft" id="counts" style="--i:4">Loading names…</p>
     <div class="miles" id="miles" role="group" aria-label="Show scores for" style="--i:5">
@@ -39,6 +39,7 @@
     <p class="soft" id="boardNote"></p>
     <div class="cols" aria-hidden="true"><span>Rank</span><span>Group</span><span>Total steps</span><span>Average per day</span></div>
     <div id="board"></div>
+    <button id="moreGroups" hidden>Show more groups</button>
   </section>
 </main>
 
@@ -46,12 +47,19 @@
   <main class="wrap">
     <button class="plain" id="back" style="margin-left:-10px">← Back</button>
     <h1 id="ask" aria-live="polite"></h1>
-    <section class="panel"><h2>Category</h2><div class="bands" id="bands"></div></section>
-    <section class="panel" id="deptBox" hidden><h2>Department</h2><div class="row" id="depts"></div></section>
-    <section class="panel" id="desigBox" hidden><h2>Designation</h2><div class="row" id="desigs"></div></section>
-    <section class="panel" id="nameBox" hidden><h2>Name</h2><div class="names" id="names"></div></section>
+    <section class="panel"><h2>Cohort</h2><div class="bands" id="bands"></div></section>
+    <section class="panel" id="filterBox" hidden>
+      <h2>Find people</h2>
+      <input class="type" id="q" type="search" placeholder="Type a name, or use the filters" aria-label="Type a name" autocomplete="off">
+      <div class="row" id="tabs"></div>
+      <div id="opts" hidden>
+        <input class="type" id="optq" type="search" placeholder="Type to shorten this list" aria-label="Shorten this list" autocomplete="off" hidden>
+        <div class="row" id="optRow"></div>
+      </div>
+    </section>
+    <section class="panel" id="nameBox" hidden><h2>Name</h2><p class="soft" id="nameNote"></p><div class="names" id="names"></div><button id="more" hidden>Show more names</button></section>
   </main>
-  <div class="tray"><div><div class="slots" id="slots"></div><button class="go" id="form" disabled>Confirm group</button></div></div>
+  <div class="tray"><p id="rule" hidden></p><div><div class="slots" id="slots"></div><button class="go" id="form" disabled>Confirm group</button></div></div>
 </div>
 
 <dialog id="listBox" aria-labelledby="listTitle">

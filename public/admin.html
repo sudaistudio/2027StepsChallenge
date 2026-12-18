@@ -36,7 +36,7 @@
   <section class="panel">
     <h2>Employee list</h2>
     <p>Upload your Excel or CSV file, or copy the cells from Excel and paste them below. The first row needs the headings <b>Name</b>, <b>Department</b> and <b>Designation</b>. Add <b>Employee ID</b> if you have it: it appears only in your Excel download, never to employees.</p>
-    <p>For the age group and men and women ranks, also add <b>Age</b> (or Date of birth, or Age group) and <b>Gender</b>. Only the age group is kept, not the age or date of birth.</p>
+    <p>Also add <b>Gender</b>, <b>Age</b> as on 31 December 2026 (or Date of birth, or Age band), <b>Office Location</b> and <b>Category</b> (VP &amp; Above, or below). Employees filter the names by these, a group needs at least one woman while women in its cohort are still free, and ranks use the age band and gender. Only the age band is kept, not the age or date of birth. Other columns, such as email, are ignored.</p>
     <p><input type="file" id="file" accept=".xlsx,.csv,.tsv,.txt" aria-label="Employee list file"></p>
     <textarea id="paste" placeholder="Or paste cells here" aria-label="Paste employee list"></textarea>
     <p id="preview" class="soft" style="margin-top:10px"></p>
@@ -57,9 +57,9 @@
     <div class="row"><button class="go" id="stepLoad" disabled>Load steps</button><button class="danger" id="noSteps">Delete all steps</button></div>
   </section>
 
-  <section class="panel" id="catBox" hidden><h2>Categories</h2><p>People can only team up within their own category. Check the designations below. If one is in the wrong category, tap it to move it.</p><p id="left"></p><h3>VP and above</h3><div class="row" id="senior"></div><h3>Below VP</h3><div class="row" id="junior"></div></section>
+  <section class="panel" id="catBox" hidden><h2>Cohorts</h2><p>People can only team up within their own cohort. The cohorts come from the Category column of your list. If a designation is in the wrong cohort, tap it to move it.</p><p id="left"></p><h3>Cohort 1 (VP &amp; above)</h3><div class="row" id="senior"></div><h3>Cohort 2 (AVP &amp; below)</h3><div class="row" id="junior"></div></section>
 
-  <section class="panel"><h2>Groups</h2><div class="scroll"><table id="groups"></table></div></section>
+  <section class="panel"><h2>Groups</h2><p class="soft" id="groupNote"></p><div class="scroll"><table id="groups"></table></div></section>
   <section class="panel"><h2>Start over</h2><p>Deletes every group so everyone is free again. Use it after your trial run. The employee list stays.</p><button class="danger" id="reset">Delete all groups</button></section>
 </main>
 <script type="module" src="/admin.js"></script>

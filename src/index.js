@@ -36,7 +36,7 @@ export default {
       if (!(await same(key, admin ? env.ADMIN_KEY : env.JOIN_KEY))) {
         return deny(admin ? 'That passcode is not right.' : 'This link is not valid.', 401);
       }
-      if (Number(request.headers.get('content-length') || 0) > 1_000_000) return deny('That list is too large.', 413);
+      if (Number(request.headers.get('content-length') || 0) > (admin ? 16_000_000 : 20_000)) return deny('That list is too large.', 413);
       return env.BOARD.get(env.BOARD.idFromName('main')).fetch(request);
     }
 

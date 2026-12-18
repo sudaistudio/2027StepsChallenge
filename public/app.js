@@ -1,5 +1,5 @@
 import { bySeniority } from './rank.js';
-import { START, STREAMS } from './days.js';
+import { AGES, CAP, START, STREAMS } from './days.js';
 import { burst, fly, stage } from './fx.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,8 +17,11 @@ let people = new Map();
 let S = null;            // latest live state
 let roster = null;       // roster version the names belong to
 let band = null;         // 1 = VP and above, 0 = below VP
-let dept = null;
-let desig = null;        // null = every designation
+const F = { sex: null, age: null, dept: null, loc: null, desig: null }; // the five filters; null = all
+let q = '';              // typed part of a name
+let openF = null;        // the filter whose choices are showing
+let shown = 60;          // names on screen
+let needW = false;       // every group needs at least one woman
 let picking = false;
 let busy = false;
 let expectClear = false; // our own picks are about to disappear on purpose
@@ -45,10 +48,10 @@ let loading = null;
 async function loadPeople() {
   loading ||= call('/api/people').finally(() => { loading = null; });
   const out = await loading;
-  people = new Map(out.people.map((p) => [p.id, p]));
-  roster = out.roster;
-  if (dept && !inBand().some((p) => p.dept === dept)) dept = desig = null;
-  if (desig && !inBand().some((p) => p.dept === dept && p.desig === desig)) desig = null;
+  people = new Map(out.people.map(([id, name, d, g, l, sex, age, senior]) => [id, { id, name, dept: out.depts[d], desig: out.desigs[g], loc: out.locs[l], sex, age, senior, low: name.toLowerCase() }]));
+  roster = out.roster; needW = !!out.woman;
+  $('how').textContent = `Form a group of three: you and two colleagues from your cohort, in any department${needW ? ', with at least one woman in the group' : ''}.`;
+  for (const k in F) if (F[k] !== null && !inBand().some((p) => p[k] === F[k])) F[k] = null;
   drawFilters(); drawNames(); paint(); loadCard();
 }
 // Steps are fetched again only when new ones are loaded or the groups change.
@@ -66,13 +69,26 @@ function choose(k) {
 }
 let scoresFor = '';
 async function loadScores() {
-  const key = S.steps ? `${S.steps}|${JSON.stringify(S.groups)}` : '';
+  const key = S.steps ? String(S.steps) : '';
   if (key === scoresFor) return;
   scoresFor = key;
-  try { every = key ? await call('/api/scores') : null; } catch { scoresFor = ''; return; }
+  try {
+    const raw = key ? await call('/api/scores') : null;
+    const set = (x) => ({ days: x.days, totals: Object.fromEntries(raw.ids.map((id, i) => [id, x.t[i]])) });
+    every = raw && { ...set(raw.all), streams: raw.streams.map(set) };
+  } catch { scoresFor = ''; return; }
   choose(stream);
 }
 function apply(next) {
+  if (next.reload) { refresh(); return; }
+  if (next.delta) { // only what changed since the last update
+    if (!S) { refresh(); return; }
+    if (next.v <= S.v) return;
+    const gone = new Set(next.gr); const freed = new Set(next.hr);
+    next = { v: next.v, open: next.open, roster: next.roster, steps: next.steps, mine: S.mine, myGroups: S.myGroups.filter((n) => !gone.has(n)),
+      groups: next.ga.length || gone.size ? [...S.groups.filter((g) => !gone.has(g[0])), ...next.ga] : S.groups,
+      held: [...S.held.filter((id) => !freed.has(id)), ...next.ha.filter((id) => !S.mine.includes(id))] };
+  }
   if (S && next.v < S.v) return; // an older update arriving late
   const lost = S && picking && !expectClear && S.mine.some(Boolean) && !next.mine.some(Boolean);
   S = next;
@@ -119,44 +135,83 @@ const chip = (label, on, click) => {
   return b;
 };
 const inBand = () => [...people.values()].filter((p) => p.senior === band);
+const FILTERS = [
+  ['sex', 'Gender', (v) => ['', 'Women', 'Men'][v], (a, b) => a - b],
+  ['age', 'Age band', (v) => AGES[v], (a, b) => a - b],
+  ['dept', 'Current department', (v) => v, (a, b) => a.localeCompare(b)],
+  ['loc', 'Office location', (v) => v, (a, b) => /^corporate office/i.test(b) - /^corporate office/i.test(a) || a.localeCompare(b)], // Corporate Office first
+  ['desig', 'Designation', (v) => v, bySeniority],
+];
+// People in the chosen category who pass every filter, optionally leaving one filter out
+const match = (skip) => {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return inBand().filter((p) => FILTERS.every(([k]) => k === skip || F[k] === null || p[k] === F[k]) && words.every((w) => p.low.includes(w)));
+};
+const again = () => { shown = 60; drawFilters(); drawNames(); paint(); };
 function drawFilters() {
-  $('bands').replaceChildren(...[[1, 'VP and above'], [0, 'Below VP']].map(([v, label]) => {
-    const b = chip(label, v === band, () => { band = v; dept = desig = null; drawFilters(); drawNames(); paint(); });
-    b.dataset.b = v; return b;
+  $('bands').replaceChildren(...[[1, 'Cohort 1', 'VP & above'], [0, 'Cohort 2', 'AVP & below']].map(([v, label, who]) => {
+    const b = chip(label, v === band, () => { band = v; for (const k in F) F[k] = null; q = $('q').value = ''; openF = null; again(); });
+    b.dataset.b = v; b.dataset.who = who; return b;
   }));
-  $('deptBox').hidden = band === null;
-  const all = inBand();
-  const depts = [...new Set(all.map((p) => p.dept))].sort((a, b) => a.localeCompare(b));
-  $('depts').replaceChildren(...depts.map((d) => {
-    const b = chip(d, d === dept, () => { dept = d; desig = null; drawFilters(); drawNames(); paint(); $('desigBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
-    b.dataset.d = d; return b;
+  $('filterBox').hidden = $('nameBox').hidden = band === null;
+  if (band === null) return;
+  $('tabs').replaceChildren(...FILTERS.map(([k, label, show]) => {
+    const b = el('button', { className: `pick${F[k] === null ? '' : ' set'}`, onclick: () => { openF = openF === k ? null : k; $('optq').value = ''; drawFilters(); paint(); if (openF) $('opts').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } },
+      el('span', { textContent: label }), el('b', { textContent: F[k] === null ? 'All' : show(F[k]) }));
+    b.setAttribute('aria-expanded', openF === k);
+    return b;
   }));
-  $('desigBox').hidden = $('nameBox').hidden = !dept;
-  if (!dept) return;
-  const list = [...new Set(all.filter((p) => p.dept === dept).map((p) => p.desig))].sort(bySeniority);
-  $('desigs').replaceChildren(...[null, ...list].map((g) => {
-    const b = chip(g ?? 'All', g === desig, () => { desig = g; drawFilters(); drawNames(); paint(); });
-    b.dataset.g = g ?? ''; return b;
-  }));
+  drawOpts();
 }
-function drawNames() {
-  const list = inBand().filter((p) => p.dept === dept && (!desig || p.desig === desig));
-  $('names').replaceChildren(...list.map((p, i) => {
+// The choices for the open filter, each with how many people are still free
+function drawOpts() {
+  $('opts').hidden = !openF;
+  if (!openF) return;
+  const [k, label, show, order] = FILTERS.find((f) => f[0] === openF);
+  const taken = new Set(S.groups.flatMap((g) => g.slice(1)));
+  const free = new Map(); const all = match(k);
+  for (const p of all) { if (p[k] === '' || p[k] < 0 || (k === 'sex' && !p[k])) continue; free.set(p[k], (free.get(p[k]) ?? 0) + (taken.has(p.id) ? 0 : 1)); }
+  const values = [...free.keys()].sort(order);
+  $('optq').hidden = values.length < 20;
+  $('optq').placeholder = `Type to shorten this list of ${values.length}`;
+  const words = $('optq').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const choose1 = (v) => { F[k] = v; openF = null; again(); $('nameBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+  const all1 = chip('All', F[k] === null, () => choose1(null)); all1.lastChild.textContent = all.filter((p) => !taken.has(p.id)).length;
+  $('optRow').replaceChildren(all1, ...values.filter((v) => words.every((w) => String(show(v)).toLowerCase().includes(w))).map((v) => {
+    const b = chip(show(v), v === F[k], () => choose1(v)); b.lastChild.textContent = free.get(v); return b;
+  }));
+  $('optRow').setAttribute('aria-label', label);
+}
+$('optq').oninput = drawOpts;
+let typing;
+$('q').oninput = () => { clearTimeout(typing); typing = setTimeout(() => { q = $('q').value.trim(); shown = 60; drawFilters(); drawNames(); paint(); }, 180); };
+$('more').onclick = () => { shown += 60; drawNames(false); paint(); };
+function drawNames(fresh = true) {
+  const list = band === null ? [] : match();
+  const some = list.slice(0, shown);
+  $('names').replaceChildren(...some.map((p, i) => {
     const b = el('button', { onclick: () => tap(p.id) }, el('b', { textContent: p.name }), el('span'));
     b.dataset.id = p.id; b.style.setProperty('--n', i); return b;
   }));
-  $('names').classList.remove('in'); void $('names').offsetWidth; $('names').classList.add('in');
+  $('more').hidden = list.length <= shown;
+  $('nameNote').textContent = !list.length ? 'Nobody matches. Change a filter or the name you typed.'
+    : list.length > shown ? `${num(list.length)} people match. Showing the first ${shown}: type a name or use the filters to find someone faster.`
+    : `${num(list.length)} ${list.length === 1 ? 'person matches' : 'people match'}.`;
+  if (fresh) { $('names').classList.remove('in'); void $('names').offsetWidth; $('names').classList.add('in'); }
 }
 const card = (g, own) => {
   const c = el('div', { className: own ? 'group own' : 'group' }, el('h3', { textContent: `Group ${g[0]}` }));
   c.append(el('ul', {}, ...g.slice(1).map((id) => {
     const p = people.get(id);
-    return el('li', {}, p?.name ?? '…', ' ', el('span', { textContent: p ? `${p.desig}, ${p.dept}` : '' }));
+    return el('li', {}, p?.name ?? '…', ' ', el('span', { textContent: p ? where(p) : '' }));
   })));
   if (own && S.open) c.append(el('button', { className: 'plain', textContent: 'Undo this group', onclick: (e) => undo(g[0], e.currentTarget) }));
   return c;
 };
 const num = (n) => Math.round(n).toLocaleString('en-IN');
+const where = (p) => [p.desig, p.dept, p.loc].filter(Boolean).join(', ');
+let groupsShown = 30;
+$('moreGroups').onclick = () => { groupsShown += 30; drawnGroups = ''; paint(); };
 const perDay = (n) => (scores?.days ? n / scores.days : 0);
 // Numbers run up to their value the first time they appear.
 function countUp(node, to) {
@@ -184,9 +239,11 @@ function drawBoard(fresh) {
   const date = (d) => new Date(d * 864e5).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long' });
   const from = STREAMS[stream]?.[0] ?? START;
   $('boardTitle').textContent = every ? `Group dashboard: ${streamName()}` : 'Group dashboard';
-  $('boardNote').textContent = scores ? `Steps counted from ${date(from)} to ${date(from + scores.days - 1)}. Tap a group to see each person.`
+  $('boardNote').textContent = scores ? `Steps counted from ${date(from)} to ${date(from + scores.days - 1)}. At most ${num(CAP)} steps a day count for each person. Tap a group to see each person.`
     : every ? `${streamName()} has no steps yet. It starts on ${date(from)}.` : 'Tap a group to see its members. Steps appear here once the challenge is under way.';
-  $('board').replaceChildren(...list.map((g) => {
+  // The best 30, then more on request. Groups formed on this device are always in view.
+  $('moreGroups').hidden = list.length <= groupsShown;
+  $('board').replaceChildren(...list.filter((g, i) => i < groupsShown || S.myGroups.includes(g.no)).map((g) => {
     const head = el('summary', {},
       el('span', { className: `rank r${g.rank ?? ''}`, textContent: g.rank ?? '–' }),
       el('span', { className: 'gname', textContent: `Group ${g.no}` }),
@@ -194,7 +251,7 @@ function drawBoard(fresh) {
     head.style.setProperty('--w', scores ? g.total / top : 0);
     const people3 = g.ids.map((id) => {
       const p = people.get(id); const n = scores?.totals[id] ?? 0;
-      const who = el('span', { className: 'who' }, p?.name ?? '…', el('small', { textContent: p ? `${p.desig}, ${p.dept}` : '' }));
+      const who = el('span', { className: 'who' }, p?.name ?? '…', el('small', { textContent: p ? where(p) : '' }));
       const row = el('div', { className: 'mrow' }, who, el('b', { textContent: scores ? num(n) : '–' }), el('b', { textContent: scores ? num(perDay(n)) : '–' }));
       return row;
     });
@@ -217,9 +274,8 @@ async function loadCard() {
 function showList(x, id) {
   if (!x.list) { loadCard(); toast('Updating the names. Please tap again in a moment.'); return; }
   const team = new Map(S.groups.flatMap((g) => g.slice(1).map((p) => [p, g[0]])));
-  $('listTitle').textContent = `${streamName()}, ${x.label}: ${x.of} people`;
-  $('listRows').replaceChildren(...x.list.map(([p, total], i) => {
-    const rank = 1 + x.list.findIndex((y) => y[1] === total);
+  $('listTitle').textContent = `${streamName()}, ${x.label}: ${num(x.of)} people${x.of > 100 ? ', top 100' : ''}`;
+  $('listRows').replaceChildren(...x.list.map(([p, total, rank], i) => {
     const row = el('li', { className: p === id ? 'lrow you' : 'lrow' }, el('span', { className: `rank r${rank}`, textContent: rank }),
       el('span', { className: 'who' }, people.get(p)?.name ?? '…', el('small', { textContent: `Group ${team.get(p) ?? '–'}` })),
       el('b', { textContent: num(total) }), el('b', { textContent: num(perDay(total)) }));
@@ -266,7 +322,7 @@ function paint() {
   $('start').disabled = !S.open;
   $('counts').textContent = `${n} ${n === 1 ? 'group' : 'groups'} formed. ${people.size - team.size} of ${people.size} people still free.`;
 
-  const sig = JSON.stringify([S.groups, S.myGroups, S.open, roster, every && scoresFor, stream]);
+  const sig = JSON.stringify([S.groups.length, S.groups.at(-1)?.[0], S.myGroups, S.open, roster, every && scoresFor, stream]);
   if (sig !== drawnGroups) {
     drawnGroups = sig;
     const fresh = (g, c) => { if (known && !known.has(g[0])) c.classList.add('new'); return c; };
@@ -274,6 +330,7 @@ function paint() {
     $('ownBox').hidden = !own.length || !!every; $('own').replaceChildren(...own.map((g) => fresh(g, card(g, true))));
     $('allBox').hidden = !S.groups.length; drawBoard(fresh);
     known = new Set(S.groups.map((g) => g[0]));
+    if (picking) drawOpts();
   }
 
   // How many are still free, per button
@@ -281,27 +338,35 @@ function paint() {
   const locked = people.get(S.mine.find(Boolean))?.senior; // set by the first pick
   for (const b of $('bands').children) {
     const v = Number(b.dataset.b);
-    b.lastChild.textContent = `${anyFree.filter((p) => p.senior === v).length} free`;
+    b.lastChild.textContent = `${b.dataset.who} · ${anyFree.filter((p) => p.senior === v).length} free`;
     b.disabled = locked !== undefined && locked !== v;
   }
-  const free = anyFree.filter((p) => p.senior === band);
-  for (const b of $('depts').children) b.lastChild.textContent = free.filter((p) => p.dept === b.dataset.d).length;
-  for (const b of $('desigs').children) b.lastChild.textContent = free.filter((p) => p.dept === dept && (!b.dataset.g || p.desig === b.dataset.g)).length;
+  // One woman in every group: once two are picked without one, only women can take the last place.
+  const picked = S.mine.filter(Boolean);
+  const woman = picked.some((id) => people.get(id)?.sex === 1);
+  // When every woman of the cohort is in a group, the rest may form all-men groups.
+  const cohort = people.get(picked[0])?.senior ?? band;
+  const must = needW && anyFree.some((p) => p.sex === 1 && p.senior === cohort);
+  const womanOnly = must && !woman && picked.length === 2;
+  $('rule').hidden = !needW || (!picked.length && must) || cohort === null;
+  $('rule').className = woman || !must ? 'ok' : '';
+  $('rule').textContent = woman ? 'One woman in the group ✓' : !must ? `All women in Cohort ${cohort ? 1 : 2} are in a group, so an all-men group is allowed.`
+    : womanOnly ? 'Each group needs at least one woman. Pick a woman for the last place.' : 'Each group needs at least one woman.';
 
   for (const b of $('names').children) {
     const id = Number(b.dataset.id);
     const p = people.get(id);
     const [cls, note] = team.has(id) ? ['taken', `In Group ${team.get(id)}`]
       : S.mine.includes(id) ? ['mine', 'Your pick ✓']
-      : held.has(id) ? ['held', 'Being picked now'] : ['', p?.desig ?? ''];
+      : held.has(id) ? ['held', 'Being picked now'] : womanOnly && p?.sex !== 1 ? ['no', 'Your group needs a woman'] : ['', p ? where(p) : ''];
     b.className = `person ${cls}`;
-    b.disabled = cls === 'taken' || cls === 'held';
+    b.disabled = cls === 'taken' || cls === 'held' || cls === 'no';
     b.setAttribute('aria-pressed', cls === 'mine');
     if (b.lastChild.textContent !== note) b.lastChild.textContent = note;
   }
 
   const next = S.mine.indexOf(null);
-  const ask = band === null ? 'Choose your category' : ['Tap your own name', 'Tap your first teammate', 'Tap your second teammate'][next] ?? 'All three chosen. Confirm your group.';
+  const ask = band === null ? 'Choose your cohort' : ['Tap your own name', 'Tap your first teammate', 'Tap your second teammate'][next] ?? 'All three chosen. Confirm your group.';
   if ($('ask').textContent !== ask) { $('ask').textContent = ask; $('ask').classList.remove('swap'); void $('ask').offsetWidth; $('ask').classList.add('swap'); }
   const focused = [...$('slots').children].indexOf(document.activeElement);
   $('slots').replaceChildren(...S.mine.map((id, i) => {
@@ -312,7 +377,7 @@ function paint() {
     return b;
   }));
   if (focused >= 0) $('slots').children[focused].focus();
-  $('form').disabled = next >= 0;
+  $('form').disabled = next >= 0 || (must && !woman);
 }
 
 // ---------- taps ----------
@@ -334,7 +399,7 @@ function show(on) {
   scrollTo(0, 0);
   scene.redraw();
 }
-$('start').onclick = () => { band = people.get(S.mine.find(Boolean))?.senior ?? null; dept = desig = null; drawFilters(); drawNames(); show(true); paint(); };
+$('start').onclick = () => { band = people.get(S.mine.find(Boolean))?.senior ?? null; for (const k in F) F[k] = null; q = $('q').value = ''; openF = null; shown = 60; drawFilters(); drawNames(); show(true); paint(); };
 $('back').onclick = async () => {
   if (S.mine.some(Boolean)) { expectClear = true; await act({ do: 'clear' }); expectClear = false; }
   show(false);
