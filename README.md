@@ -8,10 +8,12 @@ A web app for an employee step challenge. People open one link, form groups of t
 
 All names and steps in the pictures and sample files are made up.
 
+Developers: see [DEVELOPER.md](DEVELOPER.md) for the API, the data, the rules, the brand tokens and how to open the app inside a mobile app.
+
 ## What it does
 
 **For employees**
-- **Form a group:** tap Form group, choose the category, then find people by typing a name or by filtering on Gender, Age band, Current department, Office location and Designation. People already in a group are shown in a different colour.
+- **Form a group:** tap Form group, choose the cohort, then find people by typing a name or by filtering on Gender, Age band, Current department, Office location and Designation. People already in a group are shown in a different colour.
 - **Two cohorts:** Cohort 1 (VP & above) and Cohort 2 (AVP & below), taken from the list's Category column. A group cannot mix them.
 - **One woman in every group:** once two people are picked without a woman, only women can take the last place, and the server refuses a group without one. When every woman in a cohort is in a group, the people left in that cohort may form all-men groups.
 - **Office location:** Corporate Office locations are listed first, then the rest in alphabetical order.
@@ -31,7 +33,7 @@ All names and steps in the pictures and sample files are made up.
 **For the organiser** (`/admin`, with a passcode)
 - Upload the employee list.
 - Download a step sheet, fill it in and upload it, as often as needed.
-- See and remove groups, close or reopen group forming, and move a designation to the other category.
+- See and remove groups, close or reopen group forming, and move a designation to the other cohort.
 - Download the groups, members, steps and ranking as Excel.
 
 ## Files to upload
@@ -42,8 +44,8 @@ All names and steps in the pictures and sample files are made up.
 |---|---|---|
 | Name | Yes | |
 | Department | Yes | |
-| Designation | Yes | Sets the category (VP and above, or below VP) when there is no Category column |
-| Category | Optional | "VP & Above" or anything else. When present it decides each designation's category |
+| Designation | Yes | Sets the cohort when there is no Category column |
+| Category | Optional | "VP & Above" or anything else. When present it decides each designation's cohort |
 | Office Location | For the location filter | |
 | Employee ID | Recommended | Matches people to their steps. Appears only in the organiser's Excel download |
 | Age, Date of birth or Age band | For the age filter and age ranks | Age is as on 31 December 2026. Only the band is stored: 0 to 25, 26 to 35, 36 to 45, 46 and above |
@@ -131,6 +133,7 @@ Both are for your own computer only and **wipe the local data**. `npm test` refu
 | `public/admin.html`, `admin.js`, `style.css` | Organiser page |
 | `public/days.js` | Stream dates and age groups |
 | `public/rank.js` | Order of designations, and which are VP and above |
+| `DEVELOPER.md` | Developer guide |
 | `public/xlsx.js` | Reads and writes Excel files, with no library |
 | `test/` | Tests and sample data |
 | `tools/make_logo.py` | Draws the You Matter logo files |
@@ -138,4 +141,4 @@ Both are for your own computer only and **wipe the local data**. `npm test` refu
 
 To change the dates, edit `STREAMS` in `public/days.js` and the matching text in `public/index.html`.
 
-Colours: coral `#e8998d`, sage `#81a684`. Typeface: Poppins (SIL Open Font License).
+Design follows *You Matter Brand Book v2*: wellness green `#2F6841`, highlight yellow `#F5D04C`, peach `#F5C3B0`, mint `#C5DCC9`. Typefaces: Mulish and Poppins (both SIL Open Font License).
