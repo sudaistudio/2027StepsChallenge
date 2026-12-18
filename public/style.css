@@ -1,12 +1,13 @@
 @font-face { font-family: Poppins; font-weight: 400; font-display: swap; src: url(/poppins-latin-400-normal.woff2) format("woff2"); }
 @font-face { font-family: Poppins; font-weight: 500; font-display: swap; src: url(/poppins-latin-500-normal.woff2) format("woff2"); }
 @font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url(/poppins-latin-600-normal.woff2) format("woff2"); }
-/* You Matter brand: coral and sage. White text is too faint on either, so text on them is dark, and buttons use a deeper sage. */
+@font-face { font-family: Mulish; font-weight: 900; font-display: swap; src: url(/mulish-latin-900-normal.woff2) format("woff2"); }
+/* You Matter Brand Book v2: wellness green, with peach and mint in support. Mulish for headlines, Poppins for the rest. */
 :root {
   color-scheme: light;
-  --coral: #e8998d; --sage: #81a684;
-  --bg: #fff; --card: #fff; --ink: #1f2b23; --soft: #56635a; --line: #cfdad0;
-  --go: #476c4c; --go-dark: #35543a; --go-tint: #e3ede4;
+  --coral: #F5C3B0; --sage: #C5DCC9;
+  --bg: #fff; --card: #fff; --ink: #16241C; --soft: #56635a; --line: #cfdad0;
+  --go: #2F6841; --go-dark: #1E4530; --go-tint: #E6F0E8;
   --hold: #fbe4e0; --hold-ink: #86372a; --taken: #e7e8e5; --taken-ink: #5c615b; --bad: #9a3122;
   --font: Poppins, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
 }
@@ -14,16 +15,17 @@
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--font); -webkit-tap-highlight-color: transparent; }
 .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 20px 60px; }
-h1 { font-size: clamp(30px, 6vw, 46px); line-height: 1.08; letter-spacing: -.01em; margin: 0 0 10px; font-weight: 500; color: var(--go); text-wrap: balance; }
+h1 { font-size: clamp(30px, 6vw, 46px); line-height: 1.08; letter-spacing: -.01em; margin: 0 0 10px; font-family: Mulish, var(--font); font-weight: 900; letter-spacing: -.02em; color: var(--go); text-wrap: balance; }
 h2 { font-size: 19px; margin: 30px 0 12px; font-weight: 500; color: var(--go); }
 p { margin: 0 0 14px; max-width: 60ch; }
 .soft { color: var(--soft); }
 button { font: inherit; color: inherit; cursor: pointer; border: 1.5px solid var(--line); background: var(--card); border-radius: 12px; padding: 10px 16px; min-height: 46px; text-align: left; touch-action: manipulation; }
-button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--coral); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
 button:disabled { cursor: default; }
 @media (hover: hover) { button:not(:disabled):hover { border-color: var(--go); } }
-.band { background: var(--coral); text-align: center; padding: 16px 20px 14px; }
-.band img { display: block; height: 74px; margin: 0 auto; }
+.band { background: linear-gradient(#3A7549, #2F6841); padding: 14px 20px; }
+.band .logo { display: grid; place-items: center; width: 96px; height: 96px; margin: 0 0 0 auto; background: #fff; border-radius: 50%; }
+.band img { display: block; width: 68%; }
 .go { background: var(--go); border-color: var(--go); color: #fff; font-weight: 600; text-align: center; }
 .go:not(:disabled):hover { background: var(--go-dark); }
 .go:disabled { background: #d3dcd4; border-color: #d3dcd4; color: #4b584e; }
@@ -90,5 +92,4 @@ button:disabled { cursor: default; }
   .miles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .miles li { padding: 26px 8px; }
   .miles b { font-size: 16px; }
-  .band img { height: 62px; }
 }

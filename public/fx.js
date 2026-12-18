@@ -1,6 +1,6 @@
 // Motion for the employee page: the spark-built logo, the stream ring, flying picks and the group celebration.
 import { STREAMS } from './days.js';
-const CORAL = '#f3a598', SAGE = '#9fd0a6', CREAM = '#fff0da';
+const CORAL = '#F5C3B0', SAGE = '#C5DCC9', CREAM = '#F5D04C'; // brand peach, mint and highlight yellow
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const TAU = Math.PI * 2;
 const DAYS = STREAMS.map(([, n]) => n); // each arc is as long as its stream
@@ -103,7 +103,7 @@ export function stage(canvas, holder, { onArc, onWords, onMove, onReady }) {
       const flash = Math.max(0, 1 - Math.abs(T - 2.75) / 0.6);
       const halo = g.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 2.1);
       const k = 0.2 * out(T) + 0.05 * Math.sin(T * 1.6) * formed + 0.45 * flash;
-      halo.addColorStop(0, `rgba(243,165,152,${k})`); halo.addColorStop(0.45, `rgba(243,165,152,${k * 0.45})`); halo.addColorStop(1, 'rgba(243,165,152,0)');
+      halo.addColorStop(0, `rgba(245,195,176,${k})`); halo.addColorStop(0.45, `rgba(245,195,176,${k * 0.45})`); halo.addColorStop(1, 'rgba(245,195,176,0)');
       g.fillStyle = halo; g.fillRect(0, cy - R * 2.2, W, R * 4.4);
       // the meeting: a flash, then two waves of light
       if (T < 1.6) {
@@ -116,7 +116,7 @@ export function stage(canvas, holder, { onArc, onWords, onMove, onReady }) {
       if (formed > 0) {
         g.globalCompositeOperation = 'source-over';
         const s = (R * SIZE) / 345;
-        g.save(); g.translate(cx, cy + LIFT * R); g.scale(s, s); g.translate(-250, -218); g.globalAlpha = formed * 0.92; g.fillStyle = '#e8998d'; g.fill(markShape); g.restore();
+        g.save(); g.translate(cx, cy + LIFT * R); g.scale(s, s); g.translate(-250, -218); g.globalAlpha = formed * 0.92; g.fillStyle = '#FCAFA1'; g.fill(markShape); g.restore();
         g.lineWidth = 5; g.lineCap = 'round';
         ARCS.forEach(([a, b], i) => { g.globalAlpha = formed * 0.5; g.strokeStyle = i % 2 ? SAGE : CORAL; g.beginPath(); g.arc(cx, cy, R, a, mix(a, b, formed)); g.stroke(); });
         g.globalCompositeOperation = 'lighter';
@@ -188,7 +188,7 @@ export function fly(from, to) {
 export function burst(canvas) {
   if (calm.matches) return;
   const t0 = performance.now(); let petals;
-  const colors = ['#e8998d', '#81a684', '#fff0da', '#f3b8ae', '#a9d1ae'];
+  const colors = ['#F5D04C', '#F5C3B0', '#C5DCC9', '#ffffff', '#FCAFA1'];
   requestAnimationFrame(function frame(now) {
     const T = (now - t0) / 1000; if (!canvas.isConnected || canvas.clientWidth === 0) return;
     const [g, W, H] = fit(canvas); const cx = W / 2; const cy = H * 0.34;
@@ -201,7 +201,7 @@ export function burst(canvas) {
     } else {
       petals ||= Array.from({ length: W < 700 ? 90 : 150 }, () => { const a = rnd(0, TAU); const v = rnd(120, 620); return { vx: Math.cos(a) * v, vy: Math.sin(a) * v - 180, s: rnd(7, 17), c: colors[Math.floor(rnd(0, 5))], r: rnd(0, TAU), w: rnd(-5, 5), f: rnd(2, 5) }; });
       const t = T - 0.95; const ring = out(t / 0.8);
-      g.globalAlpha = (1 - ring) * 0.8; g.strokeStyle = '#fff0da'; g.lineWidth = 6 * (1 - ring) + 1; g.beginPath(); g.arc(cx, cy, ring * Math.min(W, H) * 0.6, 0, TAU); g.stroke();
+      g.globalAlpha = (1 - ring) * 0.8; g.strokeStyle = '#F5D04C'; g.lineWidth = 6 * (1 - ring) + 1; g.beginPath(); g.arc(cx, cy, ring * Math.min(W, H) * 0.6, 0, TAU); g.stroke();
       const drag = (1 - Math.exp(-1.7 * t)) / 1.7;
       for (const p of petals) {
         g.save(); g.globalAlpha = clamp((4.6 - t) / 1.4);
