@@ -1,5 +1,5 @@
 import { bySeniority } from './rank.js';
-import { AGES, CAP, START, STREAMS } from './days.js';
+import { AGES, CAP, FORM_END, FORM_START, START, STREAMS } from './days.js';
 import { burst, fly, stage } from './fx.js';
 
 const $ = (id) => document.getElementById(id);
@@ -12,6 +12,14 @@ if (!CID) {
   CID = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
   try { localStorage.setItem('osc-id', CID); } catch { /* private mode */ }
 }
+
+// Opened from the YouMatter app: the sign-in arrives after the # in the address, is kept on this device, and is taken out of the address.
+let ME = '';
+try {
+  const got = location.hash.match(/^#s=([\w.]+)$/);
+  if (got) { localStorage.setItem('osc-me', got[1]); history.replaceState(null, '', location.pathname); }
+  ME = localStorage.getItem('osc-me') || '';
+} catch { ME = location.hash.match(/^#s=([\w.]+)$/)?.[1] ?? ''; }
 
 let people = new Map();
 let S = null;            // latest live state
@@ -30,10 +38,11 @@ let expectClear = false; // our own picks are about to disappear on purpose
 async function call(path, body) {
   const res = await fetch(path, {
     method: body ? 'POST' : 'GET',
-    headers: { 'x-key': KEY, 'x-client': CID, ...(body && { 'content-type': 'application/json' }) },
+    headers: { 'x-key': KEY, 'x-client': CID, ...(ME && { 'x-me': ME }), ...(body && { 'content-type': 'application/json' }) },
     body: body && JSON.stringify(body),
   });
   const out = await res.json();
+  if (out.signin) { $('signin').hidden = false; $('start').hidden = true; $('counts').textContent = ''; }
   if (out.state) apply(out.state);
   if (!res.ok) throw Object.assign(new Error(out.error), { told: true });
   return out;
@@ -50,18 +59,18 @@ async function loadPeople() {
   const out = await loading;
   people = new Map(out.people.map(([id, name, d, g, l, sex, age, senior]) => [id, { id, name, dept: out.depts[d], desig: out.desigs[g], loc: out.locs[l], sex, age, senior, low: name.toLowerCase() }]));
   roster = out.roster; needW = !!out.woman;
-  $('how').textContent = `Form a group of three: you and two colleagues from your cohort, in any department${needW ? ', with at least one woman in the group' : ''}.`;
   for (const k in F) if (F[k] !== null && !inBand().some((p) => p[k] === F[k])) F[k] = null;
   drawFilters(); drawNames(); paint(); loadCard();
 }
 // Steps are fetched again only when new ones are loaded or the groups change.
 let every = null;    // the whole challenge, plus .streams with the same for each stream
-let stream = 4;      // 0 to 3, or 4 for all streams: everything below the buttons follows this
+const ALL = STREAMS.length;
+let stream = ALL;    // 0 or 1 for one stream, or ALL for both: everything below the buttons follows this
 let scores = null;   // { days, totals: { personId: steps } } for the chosen stream; null while it has no steps
-const streamName = () => (stream === 4 ? 'All Streams' : `Stream ${stream + 1}`);
+const streamName = () => (stream === ALL ? 'All Streams' : `Stream ${stream + 1}`);
 function choose(k) {
   stream = k;
-  const set = k === 4 ? every : every?.streams?.[k];
+  const set = k === ALL ? every : every?.streams?.[k];
   scores = set?.days ? set : null;
   [...$('miles').children].forEach((b, i) => { b.disabled = !every; b.classList.toggle('on', !!every && i === k); b.setAttribute('aria-pressed', !!every && i === k); b.onclick = () => { if (stream !== i) choose(i); }; });
   if (every) light(-1);
@@ -85,13 +94,16 @@ function apply(next) {
     if (!S) { refresh(); return; }
     if (next.v <= S.v) return;
     const gone = new Set(next.gr); const freed = new Set(next.hr);
-    next = { v: next.v, open: next.open, roster: next.roster, steps: next.steps, mine: S.mine, myGroups: S.myGroups.filter((n) => !gone.has(n)),
+    next = { v: next.v, open: next.open, roster: next.roster, steps: next.steps, mine: S.mine, me: S.me, myGroups: S.myGroups.filter((n) => !gone.has(n)),
       groups: next.ga.length || gone.size ? [...S.groups.filter((g) => !gone.has(g[0])), ...next.ga] : S.groups,
       held: [...S.held.filter((id) => !freed.has(id)), ...next.ha.filter((id) => !S.mine.includes(id))] };
   }
   if (S && next.v < S.v) return; // an older update arriving late
-  const lost = S && picking && !expectClear && S.mine.some(Boolean) && !next.mine.some(Boolean);
+  const lost = S && picking && !expectClear && picks(S).length && !picks(next).length;
+  const was = S && myGroup();
   S = next;
+  const now = myGroup();
+  if (now && !was && picking) { show(false); toast(`You are in Group ${now[0]}.`); }
   if (S.roster !== roster) loadPeople().catch(() => setTimeout(() => apply(S), 3000));
   loadScores();
   if (!S.open && picking) show(false);
@@ -107,7 +119,7 @@ const LIVE = location.hostname.endsWith('.netlify.app') ? 'wss://step-challenge-
 let lastHeard = 0;
 function connect() {
   if (ws && ws.readyState < 2) return;
-  ws = new WebSocket(`${LIVE}/api/live?k=${encodeURIComponent(KEY)}&c=${CID}`);
+  ws = new WebSocket(`${LIVE}/api/live?k=${encodeURIComponent(KEY)}&c=${CID}${ME ? `&m=${ME}` : ''}`);
   ws.onopen = () => { wait = 1000; lastHeard = Date.now(); };
   ws.onmessage = (e) => { lastHeard = Date.now(); if (e.data !== 'pong') apply(JSON.parse(e.data)); };
   ws.onclose = () => { setTimeout(connect, wait + Math.random() * 1000); wait = Math.min(wait * 2, 30000); };
@@ -134,6 +146,10 @@ const chip = (label, on, click) => {
   b.setAttribute('aria-pressed', on);
   return b;
 };
+// Signed in through YouMatter: S.me is this person. Their own picks are the places after the first.
+const picks = (s) => s.mine.filter((id) => id && id !== s.me);
+const myGroup = () => (S?.me ? S.groups.find((g) => g.slice(1).includes(S.me)) : undefined);
+const isMine = (no) => S.myGroups.includes(no) || myGroup()?.[0] === no;
 const inBand = () => [...people.values()].filter((p) => p.senior === band);
 const FILTERS = [
   ['sex', 'Gender', (v) => ['', 'Women', 'Men'][v], (a, b) => a - b],
@@ -205,7 +221,7 @@ const card = (g, own) => {
     const p = people.get(id);
     return el('li', {}, p?.name ?? '…', ' ', el('span', { textContent: p ? where(p) : '' }));
   })));
-  if (own && S.open) c.append(el('button', { className: 'plain', textContent: 'Undo this group', onclick: (e) => undo(g[0], e.currentTarget) }));
+  if (own && S.open && S.myGroups.includes(g[0])) c.append(el('button', { className: 'plain', textContent: 'Undo this group', onclick: (e) => undo(g[0], e.currentTarget) }));
   return c;
 };
 const num = (n) => Math.round(n).toLocaleString('en-IN');
@@ -243,7 +259,7 @@ function drawBoard(fresh) {
     : every ? `${streamName()} has no steps yet. It starts on ${date(from)}.` : 'Tap a group to see its members. Steps appear here once the challenge is under way.';
   // The best 30, then more on request. Groups formed on this device are always in view.
   $('moreGroups').hidden = list.length <= groupsShown;
-  $('board').replaceChildren(...list.filter((g, i) => i < groupsShown || S.myGroups.includes(g.no)).map((g) => {
+  $('board').replaceChildren(...list.filter((g, i) => i < groupsShown || isMine(g.no)).map((g) => {
     const head = el('summary', {},
       el('span', { className: `rank r${g.rank ?? ''}`, textContent: g.rank ?? '–' }),
       el('span', { className: 'gname', textContent: `Group ${g.no}` }),
@@ -255,7 +271,7 @@ function drawBoard(fresh) {
       const row = el('div', { className: 'mrow' }, who, el('b', { textContent: scores ? num(n) : '–' }), el('b', { textContent: scores ? num(perDay(n)) : '–' }));
       return row;
     });
-    const box = el('details', { className: S.myGroups.includes(g.no) ? 'own' : '', open: opened.has(g.no) }, head,
+    const box = el('details', { className: isMine(g.no) ? 'own' : '', open: opened.has(g.no) }, head,
       el('div', { className: 'members' }, el('div', { className: 'mrow head' }, el('span', { textContent: 'Person' }), el('span', { textContent: 'Total steps' }), el('span', { textContent: 'Average per day' })), ...people3));
     box.ontoggle = () => { box.open ? opened.add(g.no) : opened.delete(g.no); };
     return fresh(g, box);
@@ -265,7 +281,7 @@ function drawBoard(fresh) {
 // ---------- score card, for the one sample person the organiser has chosen ----------
 async function loadCard() {
   let r = null; const asked = scores;
-  try { r = scores && await call(stream === 4 ? '/api/sample' : `/api/sample?stream=${stream}`); } catch { /* no connection: leave it out */ }
+  try { r = scores && await call(stream === ALL ? '/api/sample' : `/api/sample?stream=${stream}`); } catch { /* no connection: leave it out */ }
   if (asked !== scores) return; // another stream was chosen meanwhile
   $('cardBox').hidden = !r;
   if (r) drawCard(r);
@@ -318,15 +334,21 @@ function paint() {
   const team = new Map(S.groups.flatMap((g) => g.slice(1).map((id) => [id, g[0]])));
   const held = new Set(S.held);
   const n = S.groups.length;
+  const me = people.get(S.me); const mine = myGroup();
   $('closed').hidden = !!S.open;
   $('start').disabled = !S.open;
+  $('start').hidden = !!mine || !$('signin').hidden;
+  const mates = mine?.slice(1).filter((id) => id !== S.me).map((id) => people.get(id)?.name ?? '…').join(' and ');
+  $('how').textContent = mine ? `${me?.name.split(' ')[0] ?? 'Welcome'}, you are in Group ${mine[0]} with ${mates}.`
+    : `${me ? `Welcome, ${me.name.split(' ')[0]}. ` : ''}Form a group of three: you and two colleagues from your cohort, in any department${needW ? ', with at least one woman in the group' : ''}.`;
+  $('ownTitle').textContent = S.me ? 'Your group' : 'Formed on this device';
   $('counts').textContent = `${n} ${n === 1 ? 'group' : 'groups'} formed. ${people.size - team.size} of ${people.size} people still free.`;
 
-  const sig = JSON.stringify([S.groups.length, S.groups.at(-1)?.[0], S.myGroups, S.open, roster, every && scoresFor, stream]);
+  const sig = JSON.stringify([S.groups.length, S.groups.at(-1)?.[0], S.myGroups, mine?.[0], S.open, roster, every && scoresFor, stream]);
   if (sig !== drawnGroups) {
     drawnGroups = sig;
     const fresh = (g, c) => { if (known && !known.has(g[0])) c.classList.add('new'); return c; };
-    const own = S.groups.filter((g) => S.myGroups.includes(g[0]));
+    const own = S.groups.filter((g) => isMine(g[0]));
     $('ownBox').hidden = !own.length || !!every; $('own').replaceChildren(...own.map((g) => fresh(g, card(g, true))));
     $('allBox').hidden = !S.groups.length; drawBoard(fresh);
     known = new Set(S.groups.map((g) => g[0]));
@@ -357,11 +379,12 @@ function paint() {
     const id = Number(b.dataset.id);
     const p = people.get(id);
     const [cls, note] = team.has(id) ? ['taken', `In Group ${team.get(id)}`]
+      : id === S.me ? ['mine you', 'You ✓']
       : S.mine.includes(id) ? ['mine', 'Your pick ✓']
       : held.has(id) ? ['held', 'Being picked now'] : womanOnly && p?.sex !== 1 ? ['no', 'Your group needs a woman'] : ['', p ? where(p) : ''];
     b.className = `person ${cls}`;
-    b.disabled = cls === 'taken' || cls === 'held' || cls === 'no';
-    b.setAttribute('aria-pressed', cls === 'mine');
+    b.disabled = cls === 'taken' || cls === 'held' || cls === 'no' || id === S.me;
+    b.setAttribute('aria-pressed', cls.startsWith('mine'));
     if (b.lastChild.textContent !== note) b.lastChild.textContent = note;
   }
 
@@ -370,10 +393,11 @@ function paint() {
   if ($('ask').textContent !== ask) { $('ask').textContent = ask; $('ask').classList.remove('swap'); void $('ask').offsetWidth; $('ask').classList.add('swap'); }
   const focused = [...$('slots').children].indexOf(document.activeElement);
   $('slots').replaceChildren(...S.mine.map((id, i) => {
-    const b = el('button', { className: `slot ${id ? 'full' : i === next ? 'next' : ''}`, disabled: !id, onclick: () => act({ do: 'drop', id }) },
-      el('span', { textContent: `${i ? `Teammate ${i}` : 'You'}${id ? ' ✕' : ''}` }),
+    const fixed = id && id === S.me; // signed in: your own place cannot be given away
+    const b = el('button', { className: `slot ${id ? 'full' : i === next ? 'next' : ''}`, disabled: !id || fixed, onclick: () => act({ do: 'drop', id }) },
+      el('span', { textContent: `${i ? `Teammate ${i}` : 'You'}${id && !fixed ? ' ✕' : ''}` }),
       el('b', { textContent: id ? people.get(id)?.name ?? '…' : '–' }));
-    if (id) b.setAttribute('aria-label', `Remove ${people.get(id)?.name ?? ''}`);
+    if (id && !fixed) b.setAttribute('aria-label', `Remove ${people.get(id)?.name ?? ''}`);
     return b;
   }));
   if (focused >= 0) $('slots').children[focused].focus();
@@ -382,6 +406,7 @@ function paint() {
 
 // ---------- taps ----------
 function tap(id) {
+  if (id === S.me) return null;
   if (S.mine.includes(id)) return act({ do: 'drop', id });
   const slot = S.mine.indexOf(null);
   if (slot < 0) return toast('You already have three. Remove one first.', true);
@@ -401,7 +426,7 @@ function show(on) {
 }
 $('start').onclick = () => { band = people.get(S.mine.find(Boolean))?.senior ?? null; for (const k in F) F[k] = null; q = $('q').value = ''; openF = null; shown = 60; drawFilters(); drawNames(); show(true); paint(); };
 $('back').onclick = async () => {
-  if (S.mine.some(Boolean)) { expectClear = true; await act({ do: 'clear' }); expectClear = false; }
+  if (picks(S).length) { expectClear = true; await act({ do: 'clear' }); expectClear = false; }
   show(false);
 };
 $('form').onclick = async () => {
@@ -431,9 +456,11 @@ $('partyOk').onclick = () => $('party').close();
 // ---------- where we are in the challenge (India time) ----------
 function today() {
   const day = Math.floor((Date.now() + 5.5 * 36e5) / 864e5);
-  const left = STREAMS[0][0] - day;
+  const left = START - day;
   const now = STREAMS.findIndex(([d, n]) => day >= d && day < d + n);
-  $('when').textContent = left > 1 ? `Starts in ${left} days` : left === 1 ? 'Starts tomorrow' : now >= 0 ? `Stream ${now + 1}, day ${day - STREAMS[now][0] + 1} of ${STREAMS[now][1]}` : 'Challenge complete';
+  if (S?.open && Date.now() >= FORM_END && !today.asked) { today.asked = true; refresh(); } // group forming has just closed
+  $('when').textContent = day < FORM_START ? 'Form groups 1 to 5 January · Steps count from 6 January'
+    : left > 1 ? `Form your group by 5 January · ${left} days left` : left === 1 ? 'Last day to form your group · Steps count from tomorrow' : now >= 0 ? `Stream ${now + 1}, day ${day - STREAMS[now][0] + 1} of ${STREAMS[now][1]}` : 'Challenge complete';
 }
 today(); setInterval(today, 60000);
 

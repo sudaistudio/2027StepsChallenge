@@ -68,7 +68,7 @@ export function stage(canvas, holder, { onArc, onWords, onMove, onReady }) {
   const bits = [];
   const add = (role, i, extra) => bits.push({ role, a: rnd(0, TAU), r: rnd(0.82, 1.15), w: rnd(2.2, 4.2), late: rnd(0, 0.55), size: rnd(3, 8), ph: rnd(0, TAU), ...extra });
   pts.forEach((p, i) => add('mark', i, { p, c: i % 6 ? 0 : 2 }));
-  for (let i = 0; i < nRing; i++) { const k = i % 4; add('ring', i, { t: rnd(...ARCS[k]), wob: rnd(-0.025, 0.025), c: k % 2 }); }
+  for (let i = 0; i < nRing; i++) { const k = i % ARCS.length; add('ring', i, { t: rnd(...ARCS[k]), wob: rnd(-0.025, 0.025), c: k % 2 }); }
   for (let i = 0; i < nStar; i++) add('star', i, { sx: Math.random(), sy: Math.random(), size: rnd(2, 8), c: i % 3 });
 
   let t0 = calm.matches ? performance.now() - 20000 : null; // the clock starts at the first frame someone can see
@@ -120,7 +120,7 @@ export function stage(canvas, holder, { onArc, onWords, onMove, onReady }) {
         g.lineWidth = 5; g.lineCap = 'round';
         ARCS.forEach(([a, b], i) => { g.globalAlpha = formed * 0.5; g.strokeStyle = i % 2 ? SAGE : CORAL; g.beginPath(); g.arc(cx, cy, R, a, mix(a, b, formed)); g.stroke(); });
         g.globalCompositeOperation = 'lighter';
-        // the walking light: one lap passes all four streams
+        // the walking light: one lap passes every stream
         if (!calm.matches) {
           const lap = ((T - 3.2) / 12) % 1;
           if (T > 3.2) {

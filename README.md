@@ -1,6 +1,6 @@
 # 2027 Step Challenge
 
-A web app for an employee step challenge. People open one link, form groups of three by tapping names, and then follow their group's steps and ranks. Everyone's screen updates live. There is no login and no dropdown.
+A web app for an employee step challenge. People open one link, form groups of three by tapping names, and then follow their group's steps and ranks. Everyone's screen updates live. There is no password and no dropdown: the page opens from the YouMatter app, which tells it which employee is logged in.
 
 | Home | Score card | Group dashboard |
 |---|---|---|
@@ -18,17 +18,17 @@ Developers: see [DEVELOPER.md](DEVELOPER.md) for the API, the data, the rules, t
 - **One woman in every group:** once two people are picked without a woman, only women can take the last place, and the server refuses a group without one. When every woman in a cohort is in a group, the people left in that cohort may form all-men groups.
 - **Office location:** Corporate Office locations are listed first, then the rest in alphabetical order.
 - **No duplicate booking:** a person can be in one group only. The server handles one tap at a time, so two people can never take the same name.
-- **Streams:** tap Stream 1, 2, 3, 4 or All Streams, and every score below changes to match.
+- **Opened from the YouMatter app:** the app tells the page which employee is logged in. That person is always the first member of the group and adds two teammates. People who are not on the employee list cannot get in. See [DEVELOPER.md](DEVELOPER.md#8-opening-it-from-the-youmatter-app).
+- **Streams:** tap Stream 1, Stream 2 or All Streams, and every score below changes to match.
 - **Group dashboard:** groups ranked by steps, with total steps and average per day. Tap a group to see each member.
 - **Score card:** one example person's rank among everyone, in their age group, among men or women, and in the two combined. Tap a rank to see all the names.
 
-| Stream | Dates |
+| What | Dates |
 |---|---|
-| Stream 1 | 1 to 10 January 2027 |
-| Stream 2 | 11 to 20 January 2027 |
-| Stream 3 | 21 to 31 January 2027 |
-| Stream 4 | 1 to 8 February 2027 |
-| All Streams | 1 January to 8 February 2027 |
+| Group forming | 1 to 5 January 2027 (closes by itself at the end of 5 January) |
+| Stream 1 | 6 to 20 January 2027 |
+| Stream 2 | 21 January to 8 February 2027 |
+| All Streams | 6 January to 8 February 2027 |
 
 **For the organiser** (`/admin`, with a passcode)
 - Upload the employee list.
@@ -96,13 +96,15 @@ With `npm run dev` running:
 
 ```bash
 npm test
+node test/signin.mjs
 python3 test/scores.py
 ```
 
 - `npm test` has a crowd of people picking names at once, and checks that nobody ends up in two groups.
+- `test/signin.mjs` checks the YouMatter sign-in: bad and old links are refused, people not on the list are turned away, and the signed-in person is always the first member.
 - `test/scores.py` checks every rank in every stream against a separate calculation. It needs `pip install openpyxl`.
 
-Both are for your own computer only and **wipe the local data**. `npm test` refuses to run if groups already exist, unless you add `-- --force`.
+All are for your own computer only and **wipe the local data**. `npm test` refuses to run if groups already exist, unless you add `-- --force`.
 
 ## How it behaves
 
@@ -118,7 +120,7 @@ Both are for your own computer only and **wipe the local data**. `npm test` refu
 
 - Anyone with the link can see names, departments, designations, office locations and steps. Share it only with the people taking part.
 - Gender and age band are sent to the page so that people can filter by them, so anyone with the link can work them out for any name.
-- There is no login, so a person can pick any name as "You".
+- Opened from the YouMatter app, a person is signed in as themselves and cannot pick another name as "You". The plain link without a sign-in still lets a person pick any name as "You" until `LOGIN` is set to `required` (see DEVELOPER.md, section 8).
 - Employee IDs, ages, dates of birth and email addresses are never sent to employees.
 - **Never commit a real employee list, step sheet or key to this repository.** `.gitignore` blocks `.xlsx` files (except the made-up samples) and the key files.
 

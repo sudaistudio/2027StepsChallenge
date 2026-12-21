@@ -13,5 +13,7 @@
   "durable_objects": { "bindings": [{ "name": "BOARD", "class_name": "Board" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Board"] }],
   // Secrets (npx wrangler secret put NAME): JOIN_KEY (part of the shared link), ADMIN_KEY (organiser passcode)
+  // LOGIN: "optional" lets the plain link work as well as the YouMatter sign-in; "required" lets people in only through YouMatter.
+  "vars": { "LOGIN": "optional" },
   "observability": { "enabled": true }
 }

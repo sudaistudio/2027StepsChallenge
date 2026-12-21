@@ -13,7 +13,7 @@ Addresses below are written as `<app address>`. The real address, the link endin
 5. [API for the organiser page](#5-api-for-the-organiser-page)
 6. [Data](#6-data)
 7. [Rules the server enforces](#7-rules-the-server-enforces)
-8. [Opening it inside a mobile app](#8-opening-it-inside-a-mobile-app)
+8. [Opening it from the YouMatter app](#8-opening-it-from-the-youmatter-app)
 9. [Brand](#9-brand)
 10. [Size and limits](#10-size-and-limits)
 11. [Changing things](#11-changing-things)
@@ -21,17 +21,34 @@ Addresses below are written as `<app address>`. The real address, the link endin
 
 ## 1. How it is built
 
-```
-Browser or web view
-   │  pages, scripts, fonts        GET /j/<JOIN_KEY>, /admin, /app.js …
-   │  actions                      POST /api/act, /api/admin/<action>
-   │  live updates                 WebSocket /api/live
-   ▼
-Cloudflare Worker  (src/index.js)  checks the key, serves files from public/
-   ▼
-Durable Object "Board"  (src/board.js)  one instance, with its own SQLite database
+```mermaid
+flowchart TD
+  subgraph YM[YouMatter]
+    APP[YouMatter app<br>employee's phone]
+    YMS[YouMatter server<br>signs the employee number]
+  end
+  PAGE[Challenge page<br>in the app's web view]
+  ADMIN[Organiser page<br>/admin, passcode, Excel in and out]
+  FRONT[Front door<br>public address, passes requests on]
+  subgraph CF[Cloudflare]
+    W[Worker, src/index.js<br>checks keys and sign-in]
+    FILES[Page files, public/<br>HTML, scripts, styles, fonts]
+    B[Board Durable Object, src/board.js<br>rules, one request at a time]
+    DB[(SQLite database<br>people, groups, steps)]
+  end
+  APP -->|who is logged in| YMS
+  APP -->|opens the signed link /in| PAGE
+  PAGE -->|pages and actions| FRONT
+  ADMIN -->|/api/admin| FRONT
+  FRONT --> W
+  PAGE -.->|live updates, WebSocket /api/live| W
+  W --> FILES
+  W --> B
+  B --> DB
 ```
 
+- **The front door is optional.** It is a proxy in front of the Worker, used where a network blocks the Worker's own address. It cannot carry a WebSocket, so live updates go straight to the Worker (`LIVE` in `public/app.js`).
+- **YouMatter only vouches for who the person is.** The mobile number stays with YouMatter. The shared secret sits on the YouMatter server and on the Worker, nowhere else (see [section 8](#8-opening-it-from-the-youmatter-app)).
 - **One Durable Object holds everything.** It handles one request at a time, which is why a person can never be booked twice. There is no other database and no queue.
 - **No build step and no framework.** `public/` is plain HTML, CSS and JavaScript modules, served as they are.
 - **No runtime libraries.** `public/xlsx.js` reads and writes Excel files itself. The only packages are `wrangler` and the two font packages the `.woff2` files were copied from.
@@ -43,11 +60,13 @@ Durable Object "Board"  (src/board.js)  one instance, with its own SQLite databa
 |---|---|---|
 | `JOIN_KEY` | In the shared link, `/j/<JOIN_KEY>`, and in the `x-key` header of every employee API call | Anyone who has it can see names and form groups |
 | `ADMIN_KEY` | `x-key` header of `/api/admin/*` | The organiser passcode. Never put it in a link |
-| Device id | `x-client` header, 16 to 64 characters of `A–Z a–z 0–9 _ -` | Made by the page on first visit and kept in `localStorage` as `osc-id`. It is how the server knows whose picks and groups are whose |
+| Device id | `x-client` header, 16 to 64 characters of `A–Z a–z 0–9 _ -` | Made by the page on first visit and kept in `localStorage` as `osc-id`. For a visitor who is not signed in, it is how the server knows whose picks and groups are whose |
+| `SSO_SECRET` | Shared with the YouMatter server only | Signs the `/in` link and the session. See [section 8](#8-opening-it-from-the-youmatter-app) |
+| Session | `x-me` header | Given by `/in` to a signed-in employee. When present and valid, the person's place on the list replaces the device id |
 
-Both keys are Worker secrets (`npx wrangler secret put …`). Locally they come from `.dev.vars`.
+The keys and the secret are Worker secrets (`npx wrangler secret put …`). Locally they come from `.dev.vars`.
 
-- A wrong key gives `401`. A body that is too large gives `413` (20 KB for employees, 16 MB for the organiser).
+- A wrong key gives `401`. So does a missing or expired session when `LOGIN` is `required`, with `"signin": 1` in the body. A body that is too large gives `413` (20 KB for employees, 16 MB for the organiser).
 - A refused action gives `409` with `{ "error": "<a sentence to show the person>", "state": … }`. Show `error` as it is.
 - Every response carries `x-frame-options: DENY`, `x-robots-tag: noindex`, `referrer-policy: no-referrer` and `cache-control: no-cache`.
 
@@ -93,6 +112,7 @@ What this device sees now.
   "groups": [[1, 12, 40, 77]],
   "held": [55, 91],
   "mine": [12, null, null],
+  "me": 12,
   "myGroups": [1]
 }
 ```
@@ -104,8 +124,9 @@ What this device sees now.
 | `roster`, `steps` | Counters. When one changes, fetch `/api/people` or `/api/scores` again. `steps` is `0` when no steps are loaded |
 | `groups` | Each is `[group number, person, person, person]` |
 | `held` | People being picked by someone else right now |
-| `mine` | This device's three picks, by slot |
-| `myGroups` | Groups this device formed, so it may undo them |
+| `mine` | This visitor's three picks, by slot. For a signed-in person slot 0 is always themselves |
+| `me` | The signed-in person, or `0` |
+| `myGroups` | Groups this visitor formed, so they may undo them |
 
 ### `POST /api/act`
 
@@ -113,10 +134,10 @@ Body is one of:
 
 | Body | What it does |
 |---|---|
-| `{ "do": "pick", "id": 12, "slot": 0 }` | Hold a person in slot 0, 1 or 2. Holds last 5 minutes after the device's last pick |
+| `{ "do": "pick", "id": 12, "slot": 1 }` | Hold a person in slot 0, 1 or 2 (1 or 2 only for a signed-in person, whose own place is slot 0). Holds last 5 minutes after the last pick |
 | `{ "do": "drop", "id": 12 }` | Release one pick |
 | `{ "do": "clear" }` | Release all picks |
-| `{ "do": "form" }` | Turn three picks into a group. Returns `{ "formed": <group number>, "state": … }` |
+| `{ "do": "form" }` | Turn three picks into a group (for a signed-in person: themselves and two picks). Returns `{ "formed": <group number>, "state": … }` |
 | `{ "do": "undo", "no": 4 }` | Undo a group this device formed |
 
 Every answer includes the new `state`.
@@ -128,14 +149,14 @@ Totals for everyone who has steps, with the 20,000 cap already applied.
 ```json
 {
   "ids": [12, 40, 77],
-  "all": { "days": 39, "t": [412000, 388120, 301554] },
-  "streams": [{ "days": 10, "t": [101200, 99870, 80110] }]
+  "all": { "days": 34, "t": [412000, 388120, 301554] },
+  "streams": [{ "days": 15, "t": [181200, 169870, 130110] }]
 }
 ```
 
-`t[i]` is the total for `ids[i]`. `streams` has four entries, Stream 1 to 4. `days` is how many days of that period have steps loaded; an average is `total ÷ days`.
+`t[i]` is the total for `ids[i]`. `streams` has two entries, Stream 1 and Stream 2. `days` is how many days of that period have steps loaded; an average is `total ÷ days`.
 
-### `GET /api/sample` and `GET /api/sample?stream=0..3`
+### `GET /api/sample` and `GET /api/sample?stream=0..1`
 
 The score card for the one person the organiser has chosen, or `null`. Holds `total`, `days`, and `all`, `age`, `sex`, `both`, each `{ label, rank, of, top, list }`. `list` is the top 100 as `[id, total, rank]`, plus that person if they are further down.
 
@@ -170,7 +191,7 @@ Send the text `ping` every 25 seconds; the server answers `pong`. If no socket c
 | `sheet` | `{}` | Everything in `state`, plus `cells`: every stored step as `[person, day, steps]` |
 | `nosteps` | `{}` | Delete all steps |
 | `sample` | `{ "id": 12 }` | Choose the score-card person. `0` hides the card |
-| `score` | `{ "id": 12, "stream": 4 }` | One person's ranks, for checking |
+| `score` | `{ "id": 12, "stream": 1 }` | One person's ranks, for checking |
 | `band` | `{ "desig": "Zonal Head", "senior": true }` | Move a designation to the other cohort |
 | `open` | `{ "open": false }` | Close or reopen group forming. Closing releases all picks |
 | `remove` | `{ "no": 4 }` | Remove one group |
@@ -256,6 +277,9 @@ Groups and their owners are also kept in memory (`board()`), so a tap does not r
 
 The page shows these rules too, but only the server decides.
 
+- **Group forming is from 1 to 5 January.** It closes by itself when 5 January ends in India (`FORM_END` in `public/days.js`). The organiser can close it earlier, or reopen it by hand afterwards.
+- **Steps count from 6 January to 8 February,** in two streams: 6 to 20 January and 21 January to 8 February. Steps dated before 6 January are left out of every total.
+- **A signed-in person is always the first member of the group they form.**
 - **One group per person.** A person in a group, or held by another device, cannot be picked.
 - **One cohort per group.** Checked at every pick and again at `form`.
 - **One woman per group, while a woman in that cohort is still free.** The third pick is refused if it would make three people with no woman, and `form` checks again. When every woman of the cohort is in a group, all-men groups are allowed; if a group is undone and a woman becomes free, the rule is back. Someone whose gender is not known does not count as a woman.
@@ -264,25 +288,110 @@ The page shows these rules too, but only the server decides.
 - **Age is as on 31 December 2026.** The organiser page turns an age or a date of birth into a band; only the band is stored.
 - **Steps must be whole days inside the challenge**, from 0 to 150,000. Others are skipped and reported.
 
-## 8. Opening it inside a mobile app
+## 8. Opening it from the YouMatter app
 
-Open the employee link in a web view. Nothing needs to change in this app.
+The YouMatter app already knows who is logged in: the mobile number is linked to an employee number. It hands that employee number to this app in a signed link. This app never sees the mobile number, a password or an OTP.
+
+```mermaid
+flowchart TD
+  A[Employee logs in to YouMatter with mobile number] --> B[Taps Step Challenge in the app]
+  B --> C[YouMatter server finds the employee number for that mobile number]
+  C --> D{Linked to an employee number?}
+  D -- No --> X[YouMatter does not show the Step Challenge]
+  D -- Yes --> E[YouMatter server signs a link: employee number + expiry]
+  E --> F[App opens the link in a web view: /in?emp=…&exp=…&sig=…]
+  F --> G{Signature right and link still fresh?}
+  G -- No --> Y[Page: please open this from the YouMatter app]
+  G -- Yes --> H{Employee number on the challenge list?}
+  H -- No --> Z[Page: the Step Challenge is for SUD Life employees]
+  H -- Yes --> I[Challenge page opens, signed in as that employee]
+  I --> J{Already in a group?}
+  J -- Yes --> K[Sees own group and the dashboard]
+  J -- No --> L{Group forming open? 1 to 5 January}
+  L -- No --> M[Sees the dashboard only]
+  L -- Yes --> N[First place is theirs. Picks two teammates from own cohort]
+  N --> O{Rules met? Both free, same cohort, one woman}
+  O -- No --> N
+  O -- Yes --> P[Confirms. Group gets its number]
+  P --> K
+```
+
+### What the YouMatter server has to do
+
+1. Keep one shared secret, `SSO_SECRET`, on the server only. Never ship it inside the mobile app.
+2. When a logged-in user taps the Step Challenge, look up their employee number. If there is none, do not show the entry.
+3. Build the link and open it in a web view:
+
+```
+https://<app address>/in?emp=<employee number>&exp=<unix seconds>&sig=<signature>
+```
+
+| Part | Value |
+|---|---|
+| `emp` | The employee number, exactly as in the Employee ID column of the challenge list (capital and small letters do not matter) |
+| `exp` | When the link stops working, in seconds since 1 January 1970. Use now + 300 (5 minutes). More than an hour ahead is refused |
+| `sig` | HMAC-SHA256 of the text `<emp>.<exp>` with `SSO_SECRET`, as 64 hex characters |
+
+```js
+// Node.js
+import { createHmac } from 'node:crypto';
+const exp = Math.floor(Date.now() / 1000) + 300;
+const sig = createHmac('sha256', process.env.SSO_SECRET).update(`${emp}.${exp}`).digest('hex');
+const link = `https://<app address>/in?emp=${encodeURIComponent(emp)}&exp=${exp}&sig=${sig}`;
+```
+
+```java
+// Java
+Mac mac = Mac.getInstance("HmacSHA256");
+mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+String sig = HexFormat.of().formatHex(mac.doFinal((emp + "." + exp).getBytes(StandardCharsets.UTF_8)));
+```
+
+Make a new link every time the user taps; do not store or reuse one.
+
+### What this app does with it
+
+- `/in` checks the signature and the expiry, then asks the board whether that employee number is on the list.
+- If all is well it answers `302` to `/j/<JOIN_KEY>#s=<session>`. The session is `<person>.<expiry>.<signature>`, signed with the same secret, good for 60 days. The page keeps it in `localStorage` (`osc-me`), removes it from the address, and sends it as the `x-me` header (and as `m=` on the live connection).
+- The Worker checks the session on every call and tells the board who it is. A visitor cannot name themselves: the `x-person` header the board trusts is removed from every incoming request.
+- A wrong or old link gets the page `fromapp.html` with status `403`. An employee number that is not on the list gets `notstaff.html` with `403`.
+
+### What a signed-in person can do
+
+- **The first place in the group is theirs** and cannot be changed. They pick two teammates, so nobody can form a group they are not in.
+- **Their cohort is fixed** by their own designation. The other cohort cannot be chosen.
+- **One group each.** Once they are in a group, whether they formed it or a colleague added them, the Form group button is gone and they see the group.
+- **Only the person who formed a group can undo it,** and only while group forming is open. A teammate who was added cannot leave by themselves; the organiser can remove the group on `/admin`.
+- **The group follows the person, not the phone.** Logging in on another phone shows the same group.
+
+### Settings
+
+| Setting | Where | Meaning |
+|---|---|---|
+| `SSO_SECRET` | Worker secret (`npx wrangler secret put SSO_SECRET`), `.dev.vars` locally | The shared secret. Without it `/in` refuses everyone |
+| `LOGIN` | `vars` in `wrangler.jsonc` | `optional`: the plain `/j/<JOIN_KEY>` link also works, with no sign-in, as before. `required`: every employee call needs a session, so the only way in is through YouMatter. Set `required` before launch |
+
+The organiser page has **Try the YouMatter sign-in**: type an employee ID and the page opens as that person, through the same `/in` link, for testing without the app.
+
+### Web view
 
 | Setting | Android `WebView` | iOS `WKWebView` |
 |---|---|---|
 | JavaScript | `settings.javaScriptEnabled = true` | On by default |
 | Local storage | `settings.domStorageEnabled = true` | On with the default, persistent `WKWebsiteDataStore`. Do not use `nonPersistent()` |
-| Keep storage between visits | Do not clear web view data on logout or update | Same |
 | WebSockets | Work by default | Work by default |
 
-- **Address:** `https://<app address>/j/<JOIN_KEY>`. Fetch it from your own server's config instead of hard-coding it, so the key can be changed without an app release.
-- **Why storage matters:** the device id lives in `localStorage`. If it is lost, the person can no longer undo a group they formed, and their unconfirmed picks are released after 5 minutes.
+- **On logout,** clear the web view's data, so the next person to log in on that phone does not see the previous person's session. The next tap signs them in afresh.
 - **Hosts to allow,** if the app restricts them: the page's host, and the Worker's own host for the WebSocket when the page is served through a proxy that cannot carry one (see `LIVE` in `public/app.js`). If the WebSocket is blocked the page still works, refreshing every 8 seconds.
 - **Layout:** portrait, full height. The page handles the safe-area inset at the bottom. It has no links that leave the page; let the app's own back button close the web view.
 - **Frames:** the page refuses to be shown inside an `<iframe>` on another site. To allow one site, replace `x-frame-options` in `src/index.js` with `content-security-policy: frame-ancestors https://<that site>`.
-- **Check before release:** on both platforms, form a group, close the app, open it again and undo the group.
+- **Check before release:** on both platforms, log in, form a group, close the app, open it again and see the group; then log in as someone else on the same phone and check they see their own name.
 
-**There is no login.** A person can pick any name as "You". If the host app should fill in and lock the signed-in employee, that needs new work: a short-lived token signed by the app's server, checked in `src/index.js`, and a first slot the page fills by itself. None of that exists today.
+### Limits to know
+
+- A sign-in link works for anyone who has it until it expires, so keep `exp` short and never show or log the link.
+- The employee number travels in the link's address. Use HTTPS only (the app address is HTTPS) and keep it out of analytics.
+- If the employee list is replaced and a person is no longer on it, their session stops working.
 
 ## 9. Brand
 
@@ -341,10 +450,11 @@ Conventions: two-space indent, ES modules, no dependencies, and messages written
 ```bash
 npm run dev                 # local server on 127.0.0.1:8803
 npm test -- --force         # crowd test: races, cohorts, the one-woman rule, live updates
+node test/signin.mjs --force  # the YouMatter sign-in: who gets in, and the signed-in person's rules
 python3 test/scores.py      # every rank in every stream, and the 20,000 cap
 npx wrangler deploy         # publish
 ```
 
-Both tests **wipe the local data** and only ever talk to `127.0.0.1`. Run both before every deploy. A deploy closes open WebSockets; pages reconnect by themselves within a few seconds.
+All three tests **wipe the local data** and only ever talk to `127.0.0.1`. Run them before every deploy. A deploy closes open WebSockets; pages reconnect by themselves within a few seconds.
 
 Never commit a real employee list, a step sheet or a key. `.gitignore` blocks `.xlsx` files other than the made-up samples, `.dev.vars` and the key files.

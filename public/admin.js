@@ -228,6 +228,11 @@ $('excel').onclick = async () => {
     { name: 'Not in a group', rows: [['Name', 'Employee ID', 'Department', 'Designation', 'Office location', 'Cohort', 'Gender'], ...A.people.filter((p) => !p.no).map((p) => [...four(p), office(p), BAND[p.senior], { M: 'Male', F: 'Female' }[p.gender] ?? ''])] },
   ], 'You Matter 2027 Step Challenge groups');
 };
+$('tryForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const out = await tell(call('signin', { emp: $('tryEmp').value.trim() }));
+  if (out) window.open(out.link, '_blank', 'noopener');
+};
 $('toggle').onclick = () => tell(call('open', { open: !A.open }));
 $('copy').onclick = () => navigator.clipboard.writeText($('link').textContent).then(() => toast('Link copied.'), () => toast('Could not copy. Select the link and copy it.', true));
 $('reset').onclick = () => { if (prompt(`This deletes all ${A.groups.length} groups and cannot be undone. Type DELETE to go ahead.`) === 'DELETE') tell(call('reset').then(() => toast('All groups deleted.'))); };

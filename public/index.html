@@ -16,6 +16,7 @@
 <div id="toast" role="status" hidden></div>
 
 <main class="wrap" id="home">
+  <div class="notice" id="signin" hidden>Please open the Step Challenge from the YouMatter app.</div>
   <div class="notice" id="closed" hidden>Group forming is closed. Please speak to the organiser for any change.</div>
   <div class="logo"><img src="/logo.svg" alt="You Matter"></div>
   <div id="stage"><h1 aria-label="Welcome 2027 Step Challenge"><span aria-hidden="true">Welcome 2027</span> <span aria-hidden="true">Step Challenge</span></h1></div>
@@ -25,14 +26,12 @@
     <button class="go" id="start" style="--i:3">Form group</button>
     <p class="soft" id="counts" style="--i:4">Loading names…</p>
     <div class="miles" id="miles" role="group" aria-label="Show scores for" style="--i:5">
-      <button disabled><span>Stream 1</span><b>1 to 10 January</b></button>
-      <button disabled><span>Stream 2</span><b>11 to 20 January</b></button>
-      <button disabled><span>Stream 3</span><b>21 to 31 January</b></button>
-      <button disabled><span>Stream 4</span><b>1 to 8 February</b></button>
-      <button disabled><span>All Streams</span><b>1 January to 8 February</b></button>
+      <button disabled><span>Stream 1</span><b>6 to 20 January</b></button>
+      <button disabled><span>Stream 2</span><b>21 January to 8 February</b></button>
+      <button disabled><span>All Streams</span><b>6 January to 8 February</b></button>
     </div>
   </div>
-  <section class="panel" id="ownBox" hidden><h2>Formed on this device</h2><div class="groups" id="own"></div></section>
+  <section class="panel" id="ownBox" hidden><h2 id="ownTitle">Formed on this device</h2><div class="groups" id="own"></div></section>
   <section class="panel" id="cardBox" hidden><h2 id="cardTitle">Score card</h2><div id="card"></div></section>
   <section class="panel" id="allBox" hidden>
     <h2 id="boardTitle">Group dashboard</h2>
