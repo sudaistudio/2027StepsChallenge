@@ -293,28 +293,28 @@ The page shows these rules too, but only the server decides.
 The YouMatter app already knows who is logged in: the mobile number is linked to an employee number. It hands that employee number to this app in a signed link. This app never sees the mobile number, a password or an OTP.
 
 ```mermaid
-flowchart TD
-  A[Employee logs in to YouMatter with mobile number] --> B[Taps Step Challenge in the app]
-  B --> C[YouMatter server finds the employee number for that mobile number]
-  C --> D{Linked to an employee number?}
-  D -- No --> X[YouMatter does not show the Step Challenge]
-  D -- Yes --> E[YouMatter server signs a link: employee number + expiry]
-  E --> F[App opens the link in a web view: /in?emp=…&exp=…&sig=…]
-  F --> G{Signature right and link still fresh?}
-  G -- No --> Y[Page: please open this from the YouMatter app]
-  G -- Yes --> H{Employee number on the challenge list?}
-  H -- No --> Z[Page: the Step Challenge is for SUD Life employees]
-  H -- Yes --> I[Challenge page opens, signed in as that employee]
-  I --> J{Already in a group?}
-  J -- Yes --> K[Sees own group and the dashboard]
-  J -- No --> L{Group forming open? 1 to 5 January}
-  L -- No --> M[Sees the dashboard only]
-  L -- Yes --> N[First place is theirs. Picks two teammates from own cohort]
-  N --> O{Rules met? Both free, same cohort, one woman}
-  O -- No --> N
-  O -- Yes --> P[Confirms. Group gets its number]
-  P --> K
+flowchart TB
+  subgraph R1[1. Getting in]
+    direction LR
+    A[Log in<br>YouMatter, mobile number] --> B[Tap Step Challenge<br>YouMatter signs the link] --> C[Link checked<br>employees only] --> D[Page opens<br>signed in as you]
+  end
+  subgraph R2[2. Forming the group, 1 to 5 January]
+    direction LR
+    E[Tap Form group] --> F[Pick two teammates<br>you are already first] --> G[Rules checked<br>free, same cohort, one woman] --> H[Confirm<br>group gets its number]
+  end
+  subgraph R3[3. The challenge, 6 January to 8 February]
+    direction LR
+    I[Stream 1<br>6 to 20 January] --> J[Stream 2<br>21 January to 8 February] --> K[Dashboard<br>groups and ranks]
+  end
+  R1 --> R2 --> R3
 ```
+
+Side exits, left out of the picture to keep it on one screen:
+
+- **Link checked:** a link that did not come from the app, or is old, gets the page asking the person to open YouMatter. An employee number that is not on the challenge list is turned away.
+- **Page opens:** someone already in a group skips row 2 and sees their group and the dashboard.
+- **Tap Form group:** after 5 January group forming is closed and the page shows the dashboard only.
+- **Rules checked:** if a pick breaks a rule, the person is told why and picks someone else.
 
 ### What the YouMatter server has to do
 
