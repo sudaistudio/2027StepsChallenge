@@ -182,6 +182,61 @@ The organiser page turns the uploaded file into this shape in the browser (`toPe
 
 SQLite tables inside the Durable Object, created in the `Board` constructor.
 
+```mermaid
+erDiagram
+  PEOPLE ||--o| TRAITS : "has"
+  PEOPLE ||--o| MEMBERS : "is in"
+  GROUPS ||--|{ MEMBERS : "has three"
+  PEOPLE ||--o| HOLDS : "is being picked"
+  PEOPLE ||--o{ STEPS : "walks"
+  BANDS ||..o{ PEOPLE : "sets cohort by designation"
+  PEOPLE {
+    integer id PK
+    text ukey UK "employee id, or name+dept+desig"
+    text name
+    text dept
+    text desig
+    text emp "employee id"
+    text loc "office location"
+  }
+  TRAITS {
+    integer person PK, FK
+    integer age "band 0 to 3"
+    text gender "M or F"
+  }
+  BANDS {
+    text desig PK "lower case"
+    integer senior "1 cohort 1, 0 cohort 2"
+  }
+  GROUPS {
+    integer no PK "group number"
+    text cid "device that formed it"
+    integer at "time formed"
+  }
+  MEMBERS {
+    integer person PK, FK "one group per person"
+    integer no FK "group number"
+    integer slot "0, 1 or 2"
+  }
+  HOLDS {
+    integer person PK, FK
+    text cid "device holding the pick"
+    integer slot "unique with cid"
+    integer exp "expiry time"
+  }
+  STEPS {
+    integer person PK, FK
+    integer day PK "days since 1 Jan 1970"
+    integer n "steps as uploaded"
+  }
+  META {
+    text k PK "open, roster, steps, sample"
+    integer v
+  }
+```
+
+The links are logical: the tables declare no `FOREIGN KEY` constraints, and the code keeps them consistent. `bands` is matched to `people` on the designation text, not on an id.
+
 | Table | Columns | Notes |
 |---|---|---|
 | `people` | `id, ukey, name, dept, desig, emp, loc` | `ukey` is `#<employee id>`, or name, department and designation when there is no ID |
