@@ -4,7 +4,7 @@ A web app for an employee step challenge. People open one link, form groups of t
 
 | Home | Score card | Group dashboard |
 |---|---|---|
-| ![Home page with the countdown, the Form group button and the streams](docs/home.jpg) | ![Score card with group rank and individual ranks](docs/scorecard.jpg) | ![Groups ranked by total steps, with one group opened](docs/dashboard.jpg) |
+| ![Home page with the group-forming dates, the Form group button and the two streams](docs/home.jpg) | ![Score card with group rank and individual ranks](docs/scorecard.jpg) | ![Groups ranked by total steps, with one group opened](docs/dashboard.jpg) |
 
 All names and steps in the pictures and sample files are made up.
 
