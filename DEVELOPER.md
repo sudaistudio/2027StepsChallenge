@@ -22,29 +22,23 @@ Addresses below are written as `<app address>`. The real address, the link endin
 ## 1. How it is built
 
 ```mermaid
-flowchart TD
+flowchart LR
   subgraph YM[YouMatter]
-    APP[YouMatter app<br>employee's phone]
-    YMS[YouMatter server<br>signs the employee number]
+    direction TB
+    APP[YouMatter app<br>employee's phone] -->|who is logged in| YMS[YouMatter server<br>signs the employee number]
   end
   PAGE[Challenge page<br>in the app's web view]
-  ADMIN[Organiser page<br>/admin, passcode, Excel in and out]
-  FRONT[Front door<br>public address, passes requests on]
+  ADMIN[Organiser page<br>/admin, passcode, Excel]
+  FRONT[Front door<br>public address]
   subgraph CF[Cloudflare]
-    W[Worker, src/index.js<br>checks keys and sign-in]
-    FILES[Page files, public/<br>HTML, scripts, styles, fonts]
-    B[Board Durable Object, src/board.js<br>rules, one request at a time]
-    DB[(SQLite database<br>people, groups, steps)]
+    direction TB
+    W[Worker, src/index.js<br>keys, sign-in, page files] --> B[Board Durable Object, src/board.js<br>rules, one request at a time] --> DB[(SQLite database<br>people, groups, steps)]
   end
-  APP -->|who is logged in| YMS
   APP -->|opens the signed link /in| PAGE
   PAGE -->|pages and actions| FRONT
   ADMIN -->|/api/admin| FRONT
   FRONT --> W
-  PAGE -.->|live updates, WebSocket /api/live| W
-  W --> FILES
-  W --> B
-  B --> DB
+  PAGE -.->|live updates, WebSocket| W
 ```
 
 - **The front door is optional.** It is a proxy in front of the Worker, used where a network blocks the Worker's own address. It cannot carry a WebSocket, so live updates go straight to the Worker (`LIVE` in `public/app.js`).
