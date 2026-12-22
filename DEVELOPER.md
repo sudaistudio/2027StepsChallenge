@@ -70,7 +70,7 @@ All need `x-key: <JOIN_KEY>`. `state`, `live` and `act` also need `x-client`.
 
 ### `GET /api/people`
 
-The whole list, sent once and again only when `roster` in the state changes. It is compact: departments, designations and locations are written once, and each person points at them by position.
+The whole list, sent once and again only when `roster` in the state changes. It is compact: functions (`depts`), job levels (`desigs`), locations and business units are written once, and each person points at them by position.
 
 ```json
 {
@@ -79,19 +79,22 @@ The whole list, sent once and again only when `roster` in the state changes. It 
   "depts": ["Finance", "Sales"],
   "desigs": ["Manager", "Vice President"],
   "locs": ["Corporate Office - B1", "Pune BO"],
-  "people": [[12, "Asha Rao", 0, 1, 0, 1, 2, 1]]
+  "bus": ["Finance & Accounts", "Distribution Sales"],
+  "people": [[12, "Asha Rao", 0, 1, 0, 1, 2, 1, 0, "10234"]]
 }
 ```
 
-Each person is `[id, name, dept, desig, loc, sex, age, cohort]`:
+Each person is `[id, name, dept, desig, loc, sex, age, cohort, bu, emp]`. `dept` is the Current Function and `desig` the Job Level; the short names are from the first version of the list:
 
 | Position | Meaning |
 |---|---|
 | `sex` | `1` woman, `2` man, `0` not known |
 | `age` | Age band `0` to `3` (0 to 25, 26 to 35, 36 to 45, 46 and above), or `-1` |
 | `cohort` | `1` Cohort 1 (VP & above), `0` Cohort 2 (AVP & below) |
+| `bu` | Position in `bus`, the Business Unit |
+| `emp` | The employee ID, so the page can search by it |
 
-`woman` is `1` when the list has at least one woman, which switches the one-woman rule on. Employee IDs, ages, dates of birth and email addresses are never in this response.
+`woman` is `1` when the list has at least one woman, which switches the one-woman rule on. Mobile numbers, email addresses, ages and dates of birth are never in this response, or in any other response to an employee.
 
 ### `GET /api/state`
 
@@ -180,7 +183,7 @@ Send the text `ping` every 25 seconds; the server answers `pong`. If no socket c
 |---|---|---|
 | `state` | `{}` | Read everything |
 | `pulse` | `{}` | A few bytes that change when anything changes. Poll this, then call `state` |
-| `roster` | `{ "people": [{ name, dept, desig, emp, loc, age, gender }], "cats": { "<designation>": true } }` | Replace the employee list. `age` is a band `0` to `3`, `gender` is `"M"` or `"F"`. `cats` sets the cohort per designation, `true` for Cohort 1. People already in a group are kept |
+| `roster` | `{ "people": [{ name, dept, desig, emp, loc, bu, email, mobile, age, gender }], "cats": { "<designation>": true } }` | Replace the employee list. `age` is a band `0` to `3`, `gender` is `"M"` or `"F"`. `cats` sets the cohort per designation, `true` for Cohort 1. People already in a group are kept. The answer adds `shared: [mobiles, emails]`, how many are on more than one person. The organiser view never lists mobile numbers or emails, only `contacts: { mobile, email }`, how many are on file |
 | `steps` | `{ "rows": [{ emp, name, days: [[day, steps]] }], "more": false }` | Add or correct steps. `day` is days since 1 January 1970. Send large sheets in parts with `more: true` on all but the last |
 | `sheet` | `{}` | Everything in `state`, plus `cells`: every stored step as `[person, day, steps]` |
 | `nosteps` | `{}` | Delete all steps |
@@ -210,10 +213,13 @@ erDiagram
     integer id PK
     text ukey UK "employee id, or name+dept+desig"
     text name
-    text dept
-    text desig
+    text dept "current function"
+    text desig "job level"
     text emp "employee id"
     text loc "office location"
+    text bu "business unit"
+    text email "sign-in check only"
+    text mobile "last 10 digits, sign-in check only"
   }
   TRAITS {
     integer person PK, FK
@@ -255,9 +261,9 @@ The links are logical: the tables declare no `FOREIGN KEY` constraints, and the 
 
 | Table | Columns | Notes |
 |---|---|---|
-| `people` | `id, ukey, name, dept, desig, emp, loc` | `ukey` is `#<employee id>`, or name, department and designation when there is no ID |
+| `people` | `id, ukey, name, dept, desig, emp, loc, bu, email, mobile` | `dept` is the Current Function, `desig` the Job Level, `bu` the Business Unit. `ukey` is `#<employee id>`, or name, function and job level when there is no ID. `email` (lower case) and `mobile` (last 10 digits) are read only by the sign-in check |
 | `traits` | `person, age, gender` | Age band `0` to `3`, gender `M` or `F`. Either may be empty |
-| `bands` | `desig, senior` | Cohort per designation. Without a row, `isSenior()` in `public/rank.js` guesses from the title |
+| `bands` | `desig, senior, byhand` | Cohort per job level. `byhand` is 1 when the organiser moved it on `/admin`; a later list upload then leaves it alone. Without a row, `isSenior()` in `public/rank.js` guesses from the title |
 | `holds` | `person, cid, slot, exp` | Picks not yet confirmed. Swept when they expire |
 | `groups` | `no, cid, at` | `cid` is the device that formed it |
 | `members` | `person, no, slot` | `person` is the primary key: one group per person, enforced by the database |
@@ -344,9 +350,11 @@ String sig = HexFormat.of().formatHex(mac.doFinal((emp + "." + exp).getBytes(Sta
 
 Make a new link every time the user taps; do not store or reuse one.
 
+**By mobile number or email instead.** If YouMatter knows the person by the mobile number they logged in with, it can send `mobile=<number>` in place of `emp=`, signing `<mobile>.<exp>` the same way. The number is matched on its last 10 digits against the Primary Mobile column, so `+91` or spaces do not matter. `email=<official email>` works the same way against Official Email Id. Send exactly one of `emp`, `mobile` or `email`. A number or email that two people on the list share signs nobody in; the organiser page says how many such there are when a list is loaded.
+
 ### What this app does with it
 
-- `/in` checks the signature and the expiry, then asks the board whether that employee number is on the list.
+- `/in` checks the signature and the expiry, then asks the board whether that employee number (or mobile number, or email) is on the list.
 - If all is well it answers `302` to `/j/<JOIN_KEY>#s=<session>`. The session is `<person>.<expiry>.<signature>`, signed with the same secret, good for 60 days. The page keeps it in `localStorage` (`osc-me`), removes it from the address, and sends it as the `x-me` header (and as `m=` on the live connection).
 - The Worker checks the session on every call and tells the board who it is. A visitor cannot name themselves: the `x-person` header the board trusts is removed from every incoming request.
 - A wrong or old link gets the page `fromapp.html` with status `403`. An employee number that is not on the list gets `notstaff.html` with `403`.

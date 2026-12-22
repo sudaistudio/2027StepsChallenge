@@ -33,7 +33,7 @@ const category = (g) => (new Set(g.who.map((p) => p.senior)).size > 1 ? 'Mixed: 
 function draw() {
   $('gate').hidden = true; $('desk').hidden = false;
   const free = A.people.filter((p) => !p.no).length;
-  $('sum').textContent = `${A.groups.length} groups formed. ${free} of ${A.people.length} people still free. ${A.watching} people have the page open now. ${A.open ? 'Group forming is open.' : 'Group forming is closed.'}`;
+  $('sum').textContent = `${A.groups.length} groups formed. ${free} of ${A.people.length} people still free. ${A.watching} people have the page open now. ${A.open ? 'Group forming is open.' : 'Group forming is closed.'}${A.people.length ? ` Mobile number on file for ${A.contacts.mobile}, email for ${A.contacts.email}.` : ''}`;
   $('toggle').textContent = A.open ? 'Close group forming' : 'Reopen group forming';
   $('link').textContent = `${location.origin}/j/${A.joinKey}`;
   const size = {};
@@ -119,23 +119,26 @@ const HEADS = {
   gender: /gender|\bsex\b/i,
   emp: /(emp|staff|personnel|pers)\w*[\s._-]*(id|code|no|num)|^\s*(id|code|sap id|user id)\s*$/i, // never "Sr No"
   cat: /categor/i,
+  email: /e-?mail/i,
+  mobile: /mobile|phone|contact (no|num)|cell/i,
+  bu: /business\s*unit|\bbu\b|division/i,
   loc: /location|branch|office\b|city/i,
-  dept: /dep(artmen)?t|function|team|vertical/i,
-  desig: /desig|title|grade|level|band|position/i,
+  dept: /function|dep(artmen)?t|team|vertical/i, // Current Function
+  desig: /desig|title|grade|level|band|position/i, // Job Level
   name: /name/i,
 };
 function toPeople(rows) {
   const at = rows.findIndex((r) => r.some((c) => HEADS.name.test(c)) && r.some((c) => HEADS.dept.test(c) || HEADS.desig.test(c)));
-  if (at < 0) throw new Error('Could not find the headings. The first row needs Name, Department and Designation.');
+  if (at < 0) throw new Error('Could not find the headings. The first row needs Full Name, Current Function and Job Level.');
   const cols = {};
   const used = new Set();
   // "Department Name" must count as department, so name is matched last.
-  for (const k of ['dob', 'age', 'gender', 'cat', 'loc', 'dept', 'desig', 'name', 'emp']) {
+  for (const k of ['email', 'mobile', 'dob', 'age', 'gender', 'cat', 'bu', 'loc', 'dept', 'desig', 'name', 'emp']) {
     const ok = (strict) => rows[at].findIndex((c, i) => !used.has(i) && HEADS[k].test(c) && (!strict || !/manager|report|supervisor/i.test(c)));
     cols[k] = ok(true);
     if (cols[k] >= 0) used.add(cols[k]);
   }
-  for (const [k, word] of [['name', 'Name'], ['dept', 'Department'], ['desig', 'Designation']]) if (cols[k] < 0) throw new Error(`Could not find the ${word} column.`);
+  for (const [k, word] of [['name', 'Full Name'], ['dept', 'Current Function'], ['desig', 'Job Level']]) if (cols[k] < 0) throw new Error(`Could not find the ${word} column.`);
   return rows.slice(at + 1).filter((r) => String(r[cols.name] ?? '').trim())
     .map((r) => Object.fromEntries(Object.entries(cols).map(([k, i]) => [k, i < 0 ? '' : String(r[i] ?? '').trim()])))
     .map(({ dob, age, gender, ...p }) => ({ ...p, age: ageOf(age, dob), gender: /^(m|male|man)$/i.test(gender) ? 'M' : /^(f|female|woman)$/i.test(gender) ? 'F' : null }));
@@ -181,7 +184,7 @@ async function preview(get) {
     const eg = pending[0];
     if (!eg) throw new Error('No names found under the headings.');
     const women = pending.filter((p) => p.gender === 'F').length;
-    $('preview').textContent = `Found ${pending.length} people, ${count('dept')} departments, ${count('desig')} designations, ${pending.some((p) => p.loc) ? count('loc') : 'no'} office locations. First one: ${eg.name}, ${eg.desig}, ${eg.dept}. Age band found for ${pending.filter((p) => p.age !== null).length}, gender for ${pending.filter((p) => p.gender).length} (${women} women).${pending.some((p) => p.cat) ? ' Cohorts are taken from the Category column.' : ''}${women ? ' Groups will need at least one woman while women in the cohort are free.' : ''}`;
+    $('preview').textContent = `Found ${pending.length} people, ${pending.some((p) => p.bu) ? count('bu') : 'no'} business units, ${count('dept')} functions, ${count('desig')} job levels, ${pending.some((p) => p.loc) ? count('loc') : 'no'} office locations. First one: ${eg.name}, ${eg.desig}, ${eg.dept}. Mobile number found for ${pending.filter((p) => p.mobile).length}, email for ${pending.filter((p) => p.email).length}: these are kept for sign-in checks only and are never shown. Age band found for ${pending.filter((p) => p.age !== null).length}, gender for ${pending.filter((p) => p.gender).length} (${women} women).${pending.some((p) => p.cat) ? ' Cohorts are taken from the Category column.' : ''}${women ? ' Groups will need at least one woman while women in the cohort are free.' : ''}`;
     $('load').disabled = false;
   } catch (e) { pending = null; $('preview').textContent = e.message === 'not a zip' ? 'That file could not be read. Save it as .xlsx or .csv and try again.' : e.message; }
 }
@@ -239,7 +242,7 @@ $('noSteps').onclick = () => { if (prompt('This deletes everyone\'s steps and ca
 $('sheet').onclick = async () => {
   const out = await tell(call('sheet')); if (!out) return;
   const have = new Map(out.cells.map(([person, day, n]) => [`${person}:${day}`, n])); const days = Array.from({ length: LENGTH }, (_, i) => START + i);
-  save([{ name: 'Steps', rows: [['Employee ID', 'Name', 'Department', 'Group', ...days.map(dayName)],
+  save([{ name: 'Steps', rows: [['Employee ID', 'Name', 'Function', 'Group', ...days.map(dayName)],
     ...A.people.map((p) => [p.emp, p.name, p.dept, p.no ?? '', ...days.map((d) => have.get(`${p.id}:${d}`) ?? '')])] }], 'You Matter step sheet');
 };
 function save(sheets, title) {
@@ -259,7 +262,9 @@ $('load').onclick = async () => {
   pending = null; $('load').disabled = true; $('paste').value = ''; $('file').value = '';
   $('preview').textContent = [`${out.loaded} people loaded.`,
     out.repeats.length && `Skipped as exact repeats: ${out.repeats.join(', ')}. If these are different people, add an Employee ID column and load again.`,
-    out.kept.length && `Not in the new list but kept because they are in a group: ${out.kept.join(', ')}.`].filter(Boolean).join(' ');
+    out.kept.length && `Not in the new list but kept because they are in a group: ${out.kept.join(', ')}.`,
+    out.shared?.[0] && `${out.shared[0]} mobile numbers are shared by more than one person, so those people cannot sign in by mobile number.`,
+    out.shared?.[1] && `${out.shared[1]} email addresses are shared by more than one person, so those people cannot sign in by email.`].filter(Boolean).join(' ');
 };
 
 // ---------- actions ----------
@@ -267,8 +272,8 @@ $('excel').onclick = async () => {
   if (!(await tell(call('state')))) return;
   const when = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const four = (p) => [p?.name ?? '', p?.emp ?? '', p?.dept ?? '', p?.desig ?? ''];
-  const office = (p) => p?.loc ?? '';
-  const heads = [1, 2, 3].flatMap((n) => [`Member ${n}`, `Employee ID ${n}`, `Department ${n}`, `Designation ${n}`]);
+  const office = (p) => [p?.bu ?? '', p?.loc ?? ''];
+  const heads = [1, 2, 3].flatMap((n) => [`Member ${n}`, `Employee ID ${n}`, `Function ${n}`, `Job level ${n}`]);
   const list = teams();
   const avg = (n) => (A.days ? Math.round(n / A.days) : 0);
   const more = (p) => [BAND[p.senior], p.age === null ? '' : AGES[p.age], { M: 'Male', F: 'Female' }[p.gender] ?? '', p.total ?? 0, avg(p.total ?? 0)];
@@ -277,8 +282,8 @@ $('excel').onclick = async () => {
   save([
     { name: 'Group ranking', rows: [['Rank', 'Group', 'Cohort', 'Total steps', 'Average per day', 'Members'], ...sums.map(({ g, n }) => [1 + sums.filter((x) => x.n > n).length, g.no, category(g), n, avg(n), g.who.map((p) => p.name).join(', ')])] },
     { name: 'Groups', rows: [['Group', 'Cohort', ...heads, 'Formed on (IST)'], ...list.map((g) => [g.no, category(g), ...[0, 1, 2].flatMap((i) => four(g.who[i])), when(g.at)])] },
-    { name: 'Members', rows: [['Group', 'Name', 'Employee ID', 'Department', 'Designation', 'Office location', ...extra, 'Formed the group'], ...list.flatMap((g) => g.who.map((p, i) => [g.no, ...four(p), office(p), ...more(p), i ? '' : 'Yes']))] },
-    { name: 'Not in a group', rows: [['Name', 'Employee ID', 'Department', 'Designation', 'Office location', 'Cohort', 'Gender'], ...A.people.filter((p) => !p.no).map((p) => [...four(p), office(p), BAND[p.senior], { M: 'Male', F: 'Female' }[p.gender] ?? ''])] },
+    { name: 'Members', rows: [['Group', 'Name', 'Employee ID', 'Function', 'Job level', 'Business unit', 'Office location', ...extra, 'Formed the group'], ...list.flatMap((g) => g.who.map((p, i) => [g.no, ...four(p), ...office(p), ...more(p), i ? '' : 'Yes']))] },
+    { name: 'Not in a group', rows: [['Name', 'Employee ID', 'Function', 'Job level', 'Business unit', 'Office location', 'Cohort', 'Gender'], ...A.people.filter((p) => !p.no).map((p) => [...four(p), ...office(p), BAND[p.senior], { M: 'Male', F: 'Female' }[p.gender] ?? ''])] },
   ], 'You Matter 2027 Step Challenge groups');
 };
 $('tryForm').onsubmit = async (e) => {

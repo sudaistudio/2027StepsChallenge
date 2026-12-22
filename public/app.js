@@ -25,7 +25,7 @@ let people = new Map();
 let S = null;            // latest live state
 let roster = null;       // roster version the names belong to
 let band = null;         // 1 = VP and above, 0 = below VP
-const F = { sex: null, age: null, dept: null, loc: null, desig: null }; // the five filters; null = all
+const F = { sex: null, age: null, bu: null, dept: null, loc: null, desig: null }; // the six filters; null = all
 let q = '';              // typed part of a name
 let openF = null;        // the filter whose choices are showing
 let shown = 60;          // names on screen
@@ -57,7 +57,7 @@ let loading = null;
 async function loadPeople() {
   loading ||= call('/api/people').finally(() => { loading = null; });
   const out = await loading;
-  people = new Map(out.people.map(([id, name, d, g, l, sex, age, senior]) => [id, { id, name, dept: out.depts[d], desig: out.desigs[g], loc: out.locs[l], sex, age, senior, low: name.toLowerCase() }]));
+  people = new Map(out.people.map(([id, name, d, g, l, sex, age, senior, u, emp]) => [id, { id, name, dept: out.depts[d], desig: out.desigs[g], loc: out.locs[l], bu: out.bus?.[u] ?? '', emp: String(emp ?? ''), sex, age, senior, low: name.toLowerCase(), eid: String(emp ?? '').toLowerCase() }]));
   roster = out.roster; needW = !!out.woman;
   for (const k in F) if (F[k] !== null && !inBand().some((p) => p[k] === F[k])) F[k] = null;
   drawFilters(); drawNames(); paint(); loadCard();
@@ -154,14 +154,15 @@ const inBand = () => [...people.values()].filter((p) => p.senior === band);
 const FILTERS = [
   ['sex', 'Gender', (v) => ['', 'Women', 'Men'][v], (a, b) => a - b],
   ['age', 'Age band', (v) => AGES[v], (a, b) => a - b],
-  ['dept', 'Current department', (v) => v, (a, b) => a.localeCompare(b)],
+  ['bu', 'Business unit', (v) => v, (a, b) => a.localeCompare(b)],
+  ['dept', 'Current function', (v) => v, (a, b) => a.localeCompare(b)],
   ['loc', 'Office location', (v) => v, (a, b) => /^corporate office/i.test(b) - /^corporate office/i.test(a) || a.localeCompare(b)], // Corporate Office first
-  ['desig', 'Designation', (v) => v, bySeniority],
+  ['desig', 'Job level', (v) => v, bySeniority],
 ];
 // People in the chosen category who pass every filter, optionally leaving one filter out
 const match = (skip) => {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  return inBand().filter((p) => FILTERS.every(([k]) => k === skip || F[k] === null || p[k] === F[k]) && words.every((w) => p.low.includes(w)));
+  return inBand().filter((p) => FILTERS.every(([k]) => k === skip || F[k] === null || p[k] === F[k]) && words.every((w) => p.low.includes(w) || (p.eid && p.eid.startsWith(w))));
 };
 const again = () => { shown = 60; drawFilters(); drawNames(); paint(); };
 function drawFilters() {
@@ -210,8 +211,8 @@ function drawNames(fresh = true) {
     b.dataset.id = p.id; b.style.setProperty('--n', i); return b;
   }));
   $('more').hidden = list.length <= shown;
-  $('nameNote').textContent = !list.length ? 'Nobody matches. Change a filter or the name you typed.'
-    : list.length > shown ? `${num(list.length)} people match. Showing the first ${shown}: type a name or use the filters to find someone faster.`
+  $('nameNote').textContent = !list.length ? 'Nobody matches. Change a filter, or the name or employee ID you typed.'
+    : list.length > shown ? `${num(list.length)} people match. Showing the first ${shown}: type a name or employee ID, or use the filters, to find someone faster.`
     : `${num(list.length)} ${list.length === 1 ? 'person matches' : 'people match'}.`;
   if (fresh) { $('names').classList.remove('in'); void $('names').offsetWidth; $('names').classList.add('in'); }
 }
@@ -340,7 +341,7 @@ function paint() {
   $('start').hidden = !!mine || !$('signin').hidden;
   const mates = mine?.slice(1).filter((id) => id !== S.me).map((id) => people.get(id)?.name ?? '…').join(' and ');
   $('how').textContent = mine ? `${me?.name.split(' ')[0] ?? 'Welcome'}, you are in Group ${mine[0]} with ${mates}.`
-    : `${me ? `Welcome, ${me.name.split(' ')[0]}. ` : ''}Form a group of three: you and two colleagues from your cohort, in any department${needW ? ', with at least one woman in the group' : ''}.`;
+    : `${me ? `Welcome, ${me.name.split(' ')[0]}. ` : ''}Form a group of three: you and two colleagues from your cohort, in any function${needW ? ', with at least one woman in the group' : ''}.`;
   $('ownTitle').textContent = S.me ? 'Your group' : 'Formed on this device';
   $('counts').textContent = `${n} ${n === 1 ? 'group' : 'groups'} formed. ${people.size - team.size} of ${people.size} people still free.`;
 
@@ -381,7 +382,7 @@ function paint() {
     const [cls, note] = team.has(id) ? ['taken', `In Group ${team.get(id)}`]
       : id === S.me ? ['mine you', 'You ✓']
       : S.mine.includes(id) ? ['mine', 'Your pick ✓']
-      : held.has(id) ? ['held', 'Being picked now'] : womanOnly && p?.sex !== 1 ? ['no', 'Your group needs a woman'] : ['', p ? where(p) : ''];
+      : held.has(id) ? ['held', 'Being picked now'] : womanOnly && p?.sex !== 1 ? ['no', 'Your group needs a woman'] : ['', p ? [p.emp && `ID ${p.emp}`, where(p)].filter(Boolean).join(' · ') : ''];
     b.className = `person ${cls}`;
     b.disabled = cls === 'taken' || cls === 'held' || cls === 'no' || id === S.me;
     b.setAttribute('aria-pressed', cls.startsWith('mine'));

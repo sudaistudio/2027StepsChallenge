@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 const B = 'http://127.0.0.1:8803';
 const SECRET = readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8').match(/^SSO_SECRET=(.+)$/m)[1].trim();
 const hmac = (text, secret = SECRET) => createHmac('sha256', secret).update(text).digest('hex');
-const link = (emp, { exp = Math.floor(Date.now() / 1000) + 300, secret = SECRET } = {}) => `${B}/in?emp=${encodeURIComponent(emp)}&exp=${exp}&sig=${hmac(`${emp}.${exp}`, secret)}`;
+const link = (emp, { exp = Math.floor(Date.now() / 1000) + 300, secret = SECRET, by = 'emp' } = {}) => `${B}/in?${by}=${encodeURIComponent(emp)}&exp=${exp}&sig=${hmac(`${emp}.${exp}`, secret)}`;
 const open = (url) => fetch(url, { redirect: 'manual' });
 const admin = async (w, b = {}) => (await fetch(`${B}/api/admin/${w}`, { method: 'POST', headers: { 'x-key': 'local-admin', 'content-type': 'application/json' }, body: JSON.stringify(b) })).json();
 // what one signed-in employee's page does
@@ -26,8 +26,15 @@ const before = await admin('state');
 assert(before.groups.length === 0 || process.argv.includes('--force'), 'Groups exist locally; pass --force to delete them');
 await admin('reset');
 const who = [['M1', 'M'], ['M2', 'M'], ['M3', 'M'], ['M4', 'M'], ['M5', 'M'], ['W1', 'F'], ['W2', 'F'], ['W3', 'F'], ['M6', 'M'], ['M7', 'M']];
-const st = await admin('roster', { people: [...who.map(([emp, gender]) => ({ emp, name: `Person ${emp}`, dept: 'Ops', desig: 'Manager', gender, age: 1 })), { emp: 'VP1', name: 'Person VP1', dept: 'Ops', desig: 'Vice President', gender: 'M', age: 2 }], cats: { Manager: 0, 'Vice President': 1 } });
+// M6 and M7 share a mobile number and an email, as a mistake in a list might
+const st = await admin('roster', { people: [...who.map(([emp, gender], i) => ({ emp, name: `Person ${emp}`, dept: 'Ops', bu: 'Operations', desig: 'Manager', gender, age: 1, mobile: `98200000${String(Math.min(i, 8)).padStart(2, '0')}`, email: `P${Math.min(i, 8)}@Example.com` })), { emp: 'VP1', name: 'Person VP1', dept: 'Ops', desig: 'Vice President', gender: 'M', age: 2 }], cats: { Manager: 0, 'Vice President': 1 } });
 const id = Object.fromEntries(st.people.map((p) => [p.emp, p.id]));
+
+// A job level the organiser moved by hand stays where they put it when a list with a Category column is loaded again
+await admin('band', { desig: 'Vice President', senior: false });
+const again = await admin('roster', { people: st.people.map(({ emp, name, dept, desig, bu, gender, age }) => ({ emp, name, dept, desig, bu, gender, age, mobile: emp === 'M7' || emp === 'M6' ? '9820000008' : `98200000${String(who.findIndex((w) => w[0] === emp)).padStart(2, '0')}`, email: emp === 'M7' || emp === 'M6' ? 'p8@example.com' : `p${who.findIndex((w) => w[0] === emp)}@example.com` })), cats: { Manager: 0, 'Vice President': 1 } });
+assert.equal(again.people.find((p) => p.emp === 'VP1').senior, 0, 'a cohort set by hand survives a new list');
+await admin('band', { desig: 'Vice President', senior: true });
 
 // ---- who gets in ----
 assert.equal((await open(link('M1', { secret: 'not-the-secret' }))).status, 403, 'a link signed with another secret is refused');
@@ -36,6 +43,16 @@ assert.equal((await open(link('M1', { exp: Math.floor(Date.now() / 1000) + 86400
 assert.equal((await open(link('M1').replace('emp=M1', 'emp=M2'))).status, 403, 'changing the employee number breaks the link');
 const out = await open(link('NOT-STAFF')); assert.equal(out.status, 403); assert.match(await out.text(), /for SUD Life employees/, 'someone not on the list sees why');
 assert.equal((await open(`${B}/in`)).status, 403);
+// ---- by the mobile number or email on the list ----
+assert.deepEqual(st.shared, [1, 1], 'the organiser is told about a shared mobile number and email');
+const tok = async (r) => { assert.equal(r.status, 302); return Number(r.headers.get('location').split('#s=')[1].split('.')[0]); };
+assert.equal(await tok(await open(link('9820000001', { by: 'mobile' }))), id.M2, 'the mobile number signs that employee in');
+assert.equal(await tok(await open(link('+91 98200 00005', { by: 'mobile' }))), id.W1, 'with +91 and spaces too');
+assert.equal(await tok(await open(link('p2@example.COM', { by: 'email' }))), id.M3, 'so does the official email');
+assert.equal((await open(link('9999999999', { by: 'mobile' }))).status, 403, 'a number not on the list is turned away');
+assert.equal((await open(link('9820000008', { by: 'mobile' }))).status, 403, 'a number two people share signs nobody in');
+assert.equal((await open(link('p8@example.com', { by: 'email' }))).status, 403);
+assert.equal((await open(link('9820000001', { by: 'mobile' }).replace('mobile=9820000001', 'mobile=9820000002'))).status, 403, 'changing the number breaks the link');
 
 // ---- the signed-in person is the first member ----
 const a = await enter('m1'); // employee numbers match whatever the capitals

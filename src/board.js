@@ -8,6 +8,9 @@ const HOLD_MS = 5 * 60 * 1000; // a tapped name stays reserved this long after t
 
 class Refuse extends Error {}
 const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+// Mobile numbers are compared on their last 10 digits, so +91, a leading 0 and spaces make no difference.
+const phone = (v) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+const mail = (v) => { const s = clean(v).toLowerCase(); return /^\S+@\S+\.\S+$/.test(s) ? s : ''; };
 
 export class Board extends DurableObject {
   constructor(ctx, env) {
@@ -25,7 +28,12 @@ export class Board extends DurableObject {
       CREATE TABLE IF NOT EXISTS steps (person INTEGER, day INTEGER, n INTEGER, PRIMARY KEY (person, day)) WITHOUT ROWID;
       INSERT OR IGNORE INTO meta VALUES ('open', 1), ('roster', 1), ('steps', 1), ('sample', 0);
     `);
-    if (!this.rows('PRAGMA table_info(people)').some((c) => c.name === 'loc')) this.sql.exec("ALTER TABLE people ADD COLUMN loc TEXT DEFAULT ''");
+    // Columns added later. bu = Business Unit; dept holds the Current Function and desig the Job Level.
+    // email and mobile are only ever used to check who is signing in: they are never sent to any page.
+    const have = new Set(this.rows('PRAGMA table_info(people)').map((c) => c.name));
+    for (const c of ['loc', 'bu', 'email', 'mobile']) if (!have.has(c)) this.sql.exec(`ALTER TABLE people ADD COLUMN ${c} TEXT DEFAULT ''`);
+    // byhand = 1: the organiser moved this job level to the other cohort, so a later list upload leaves it alone.
+    if (!this.rows('PRAGMA table_info(bands)').some((c) => c.name === 'byhand')) this.sql.exec('ALTER TABLE bands ADD COLUMN byhand INTEGER DEFAULT 0');
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
 
@@ -281,7 +289,7 @@ export class Board extends DurableObject {
     const known = new Map();
     for (const p of this.rows('SELECT * FROM people')) known.set(full(p), [...(known.get(full(p)) ?? []), p]);
     for (const row of list) {
-      const p = { name: clean(row.name), dept: clean(row.dept) || 'Other', desig: clean(row.desig) || 'Other', emp: clean(row.emp), loc: clean(row.loc) };
+      const p = { name: clean(row.name), dept: clean(row.dept) || 'Other', desig: clean(row.desig) || 'Other', emp: clean(row.emp), loc: clean(row.loc), bu: clean(row.bu), email: mail(row.email), mobile: phone(row.mobile) };
       if (!p.name) continue;
       const ukey = (p.emp ? `#${p.emp}` : `${p.name}|${p.dept}|${p.desig}`).toLowerCase();
       if (seen.has(ukey)) { repeats.push(p.name); continue; }
@@ -291,9 +299,10 @@ export class Board extends DurableObject {
       if (old?.length === 1 && incoming.get(full(p)).size === 1 && old[0].ukey !== ukey && !this.rows('SELECT 1 FROM people WHERE ukey = ?', ukey).length) {
         this.sql.exec('UPDATE people SET ukey = ? WHERE id = ?', ukey, old[0].id);
       }
-      this.sql.exec(`INSERT INTO people (ukey, name, dept, desig, emp, loc) VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT (ukey) DO UPDATE SET name = excluded.name, dept = excluded.dept, desig = excluded.desig, emp = excluded.emp, loc = excluded.loc`,
-        ukey, p.name, p.dept, p.desig, p.emp, p.loc);
+      this.sql.exec(`INSERT INTO people (ukey, name, dept, desig, emp, loc, bu, email, mobile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (ukey) DO UPDATE SET name = excluded.name, dept = excluded.dept, desig = excluded.desig, emp = excluded.emp, loc = excluded.loc,
+          bu = excluded.bu, email = excluded.email, mobile = excluded.mobile`,
+        ukey, p.name, p.dept, p.desig, p.emp, p.loc, p.bu, p.email, p.mobile);
     }
     if (!seen.size) throw new Refuse('No names found in that list.');
     // Anyone missing from the new list goes, unless they are already in a group.
@@ -312,18 +321,21 @@ export class Board extends DurableObject {
     }
     // The file's own Category column, one answer per designation
     for (const [desig, senior] of Object.entries(cats ?? {})) {
-      if (clean(desig)) this.sql.exec('INSERT INTO bands VALUES (?, ?) ON CONFLICT (desig) DO UPDATE SET senior = excluded.senior', clean(desig).toLowerCase(), senior ? 1 : 0);
+      if (clean(desig)) this.sql.exec('INSERT INTO bands (desig, senior) VALUES (?, ?) ON CONFLICT (desig) DO UPDATE SET senior = excluded.senior WHERE bands.byhand = 0', clean(desig).toLowerCase(), senior ? 1 : 0);
     }
     this.sql.exec("UPDATE meta SET v = 0 WHERE k = 'sample'"); // the score card lists people by age group and gender, so a new list always hides it
     this.sql.exec("UPDATE meta SET v = v + 1 WHERE k = 'roster'");
-    return { loaded: seen.size, repeats, kept };
+    // Two people with one mobile number or email could be signed in as each other, so the organiser is told.
+    const twice = (c) => this.rows(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM people WHERE ${c} != '' GROUP BY ${c} HAVING COUNT(*) > 1)`)[0].n;
+    return { loaded: seen.size, repeats, kept, shared: [twice('mobile'), twice('email')] };
   }
   adminView() {
     const band = this.bander();
     return {
       open: this.open(), late: Date.now() >= FORM_END, joinKey: this.env.JOIN_KEY, watching: this.ctx.getWebSockets().length,
       days: this.scores().days,
-      people: this.rows(`SELECT p.id, p.name, p.dept, p.desig, p.emp, p.loc, m.no, m.slot, t.age, t.gender, (SELECT SUM(MIN(n, ${CAP})) FROM steps s WHERE s.person = p.id AND s.day >= ${START} AND s.day < ${START + LENGTH}) AS total
+      contacts: this.rows("SELECT SUM(mobile != '') AS mobile, SUM(email != '') AS email FROM people")[0],
+      people: this.rows(`SELECT p.id, p.name, p.dept, p.desig, p.emp, p.loc, p.bu, m.no, m.slot, t.age, t.gender, (SELECT SUM(MIN(n, ${CAP})) FROM steps s WHERE s.person = p.id AND s.day >= ${START} AND s.day < ${START + LENGTH}) AS total
         FROM people p LEFT JOIN members m ON m.person = p.id LEFT JOIN traits t ON t.person = p.id ORDER BY p.name`).map((p) => ({ ...p, senior: band(p.desig) })),
       groups: this.rows('SELECT no, at FROM groups ORDER BY no'),
     };
@@ -349,7 +361,7 @@ export class Board extends DurableObject {
     } else if (what === 'band') {
       const desig = clean(body.desig).toLowerCase();
       if (!desig) throw new Refuse('Please try that again.');
-      this.sql.exec('INSERT INTO bands VALUES (?, ?) ON CONFLICT (desig) DO UPDATE SET senior = excluded.senior', desig, body.senior ? 1 : 0);
+      this.sql.exec('INSERT INTO bands (desig, senior, byhand) VALUES (?, ?, 1) ON CONFLICT (desig) DO UPDATE SET senior = excluded.senior, byhand = 1', desig, body.senior ? 1 : 0);
       this.sql.exec("UPDATE meta SET v = v + 1 WHERE k = 'roster'");
     } else if (what === 'remove') this.removeGroup(Number(body.no));
     else if (what === 'group') { extra = this.setGroup(body.no == null ? null : Number(body.no), body.members, !!body.force); if (extra.warn) return extra; }
@@ -366,8 +378,11 @@ export class Board extends DurableObject {
     try {
       // Asked by the app itself (never reachable from outside): who is this employee number?
       if (path === '/who') {
-        const emp = clean(url.searchParams.get('emp')).toLowerCase();
-        return Response.json({ id: (emp && this.rows('SELECT id FROM people WHERE lower(emp) = ?', emp)[0]?.id) || 0 });
+        // By employee number, mobile number or official email, whichever YouMatter signed. A value two people share signs nobody in.
+        const by = ['emp', 'mobile', 'email'].find((k) => url.searchParams.has(k));
+        const v = by === 'mobile' ? phone(url.searchParams.get(by)) : clean(url.searchParams.get(by)).toLowerCase();
+        const hit = by && v ? this.rows(`SELECT id FROM people WHERE ${by === 'emp' ? 'lower(emp)' : by} = ? LIMIT 2`, v) : [];
+        return Response.json({ id: hit.length === 1 ? hit[0].id : 0 });
       }
       if (path.startsWith('/api/admin/')) {
         if (request.method !== 'POST') throw new Refuse('Not found.');
@@ -375,12 +390,13 @@ export class Board extends DurableObject {
         return Response.json(this.ctx.storage.transactionSync(() => this.admin(path.slice(11), body)));
       }
       if (path === '/api/people') {
-        // Compact: each department, designation and location is written once, and people point at them by number.
-        const band = this.bander(); const lists = [[], [], []]; const at = [new Map(), new Map(), new Map()];
+        // Compact: each function, job level, location and business unit is written once, and people point at them by number.
+        // Mobile numbers and email addresses are never part of this.
+        const band = this.bander(); const lists = [[], [], [], []]; const at = lists.map(() => new Map());
         const no = (i, v) => { if (!at[i].has(v)) { at[i].set(v, lists[i].length); lists[i].push(v); } return at[i].get(v); };
-        const people = this.rows('SELECT p.id, p.name, p.dept, p.desig, p.loc, t.age, t.gender FROM people p LEFT JOIN traits t ON t.person = p.id ORDER BY p.name COLLATE NOCASE')
-          .map((p) => [p.id, p.name, no(0, p.dept), no(1, p.desig), no(2, p.loc ?? ''), { F: 1, M: 2 }[p.gender] ?? 0, p.age ?? -1, band(p.desig)]);
-        return Response.json({ roster: this.meta('roster'), woman: this.needWoman() ? 1 : 0, depts: lists[0], desigs: lists[1], locs: lists[2], people });
+        const people = this.rows('SELECT p.id, p.name, p.dept, p.desig, p.loc, p.bu, p.emp, t.age, t.gender FROM people p LEFT JOIN traits t ON t.person = p.id ORDER BY p.name COLLATE NOCASE')
+          .map((p) => [p.id, p.name, no(0, p.dept), no(1, p.desig), no(2, p.loc ?? ''), { F: 1, M: 2 }[p.gender] ?? 0, p.age ?? -1, band(p.desig), no(3, p.bu ?? ''), p.emp ?? '']);
+        return Response.json({ roster: this.meta('roster'), woman: this.needWoman() ? 1 : 0, depts: lists[0], desigs: lists[1], locs: lists[2], bus: lists[3], people });
       }
       if (path === '/api/scores') return Response.json(this.totals());
       if (path === '/api/sample') return Response.json(this.score(this.meta('sample'), url.searchParams.get('stream') ?? undefined));

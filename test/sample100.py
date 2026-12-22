@@ -10,11 +10,15 @@ names = random.sample([f"{a} {b}" for a in F for b in L], 100)
 titles = TOP + REST; random.shuffle(titles)
 depts = [d for d, n in DEPT.items() for _ in range(n)]
 wb = openpyxl.Workbook(); ws = wb.active; ws.title = "Employees"
-ws.append(["Employee ID", "Name", "Department", "Designation", "Age", "Gender"])
+# The same headings as the real list. Mobile numbers and email addresses here are made up.
+ws.append(["Employee Id", "Full Name", "Age as of 31-Dec", "Gender", "Job Level", "Category", "Business Unit", "Current Function", "Office Location Code", "Official Email Id", "Primary Mobile"])
+FUNC = {"Sales": ["Bancassurance", "Agency"], "Operations": ["Field Operations", "Customer Onboarding"], "IT": ["Business Applications", "Infrastructure"]}
+LOC = ["Corporate Office - B1", "Corporate Office - B3", "Pune BO", "Lucknow BO", "Nagpur BO"]
 WOMEN = set("Aditi Ananya Asha Bhavna Deepa Farah Isha Kavita Kiran Lata Meera Neha Pooja Priya Rekha Sana Seema Swati Tanvi Vidya Zoya".split())  # made-up people
 def age(t): return random.randint(38, 57) if t in TOP else random.randint(30, 50) if "Vice" in t or "Chief" in t else random.randint(22, 42)
-for i in range(100): ws.append([f"S{i + 1:03}", names[i], depts[i], titles[i], age(titles[i]), "Female" if names[i].split()[0] in WOMEN else "Male"])
-for c, w in zip("ABCDEF", (14, 24, 24, 28, 8, 10)): ws.column_dimensions[c].width = w
+for i in range(100): ws.append([f"S{i + 1:03}", names[i], age(titles[i]), "Female" if names[i].split()[0] in WOMEN else "Male", titles[i], "VP & Above" if titles[i] in TOP else "AVP & Below", depts[i],
+                                FUNC.get(depts[i], [depts[i]])[i % len(FUNC.get(depts[i], [1]))], LOC[i % 5 if titles[i] not in TOP else i % 2], f"s{i + 1:03}@example.com", 9000000001 + i])
+for c, w in zip("ABCDEFGHIJK", (14, 24, 18, 10, 28, 14, 24, 24, 24, 22, 16)): ws.column_dimensions[c].width = w
 for c in ws[1]: c.font = openpyxl.styles.Font(bold=True)
 wb.save(pathlib.Path(__file__).parent.parent / "sample-100-employees.xlsx")
 

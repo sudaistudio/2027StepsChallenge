@@ -10,14 +10,15 @@ const act = (n, b) => post('/api/act', 'localtest', b, id(n));
 const before = await admin('state');
 assert(before.groups.length === 0 || process.argv.includes('--force'), 'Groups exist locally; pass --force to delete them');
 await admin('reset');
-const list = Array.from({ length: 400 }, (_, i) => ({ name: `Person ${i}`, dept: `D${i % 8}`, desig: 'Manager', emp: `T${i}` }));
+const list = Array.from({ length: 400 }, (_, i) => ({ name: `Person ${i}`, dept: `D${i % 8}`, bu: `BU${i % 3}`, desig: 'Manager', emp: `T${i}`, email: `t${i}@example.com`, mobile: String(9100000000 + i) }));
 assert.equal((await admin('roster', { people: [...list, list[0]] })).repeats.length, 1);
 assert.equal((await post('/api/admin/state', 'localtest', {})).status, 401, 'employee link must not open the organiser page');
 assert.equal((await post('/api/act', 'wrong', {}, id(1))).status, 401);
 const res = await fetch(`${B}/api/people`, { headers: { 'x-key': 'localtest' } });
 const sent = await res.text();
 const people = JSON.parse(sent).people.map(([id]) => ({ id }));
-assert.equal(people.length, 400); assert(!/"T\d+"|emp/.test(sent), 'employee IDs must stay private');
+assert.equal(people.length, 400); assert(!/example\.com|91000\d{5}|mobile|email/.test(sent), 'mobile numbers and email addresses must stay private');
+assert.equal(JSON.parse(sent).people.filter((p) => /^T\d+$/.test(p[9])).length, 400, 'employee IDs are there for the search'); assert.deepEqual(JSON.parse(sent).bus.sort(), ['BU0', 'BU1', 'BU2']);
 
 // 60 people tap the same name at the same moment
 const rush = await Promise.all(Array.from({ length: 60 }, (_, n) => act(n, { do: 'pick', id: people[0].id, slot: 0 })));

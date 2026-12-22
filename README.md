@@ -13,7 +13,7 @@ Developers: see [DEVELOPER.md](DEVELOPER.md) for the API, the data, the rules, t
 ## What it does
 
 **For employees**
-- **Form a group:** tap Form group, choose the cohort, then find people by typing a name or by filtering on Gender, Age band, Current department, Office location and Designation. People already in a group are shown in a different colour.
+- **Form a group:** tap Form group, choose the cohort, then find people by typing a name or an employee ID, or by filtering on Gender, Age band, Business unit, Current function, Office location and Job level. People already in a group are shown in a different colour.
 - **Two cohorts:** Cohort 1 (VP & above) and Cohort 2 (AVP & below), taken from the list's Category column. A group cannot mix them.
 - **One woman in every group:** once two people are picked without a woman, only women can take the last place, and the server refuses a group without one. When every woman in a cohort is in a group, the people left in that cohort may form all-men groups.
 - **Office location:** Corporate Office locations are listed first, then the rest in alphabetical order.
@@ -44,16 +44,19 @@ Developers: see [DEVELOPER.md](DEVELOPER.md) for the API, the data, the rules, t
 
 | Column | Needed? | Notes |
 |---|---|---|
-| Name | Yes | |
-| Department | Yes | |
-| Designation | Yes | Sets the cohort when there is no Category column |
-| Category | Optional | "VP & Above" or anything else. When present it decides each designation's cohort |
-| Office Location | For the location filter | |
-| Employee ID | Recommended | Matches people to their steps. Appears only in the organiser's Excel download |
-| Age, Date of birth or Age band | For the age filter and age ranks | Age is as on 31 December 2026. Only the band is stored: 0 to 25, 26 to 35, 36 to 45, 46 and above |
+| Employee Id | Recommended | Matches people to their steps and to the YouMatter sign-in. Employees can search by it |
+| Full Name | Yes | |
+| Age as of 31-Dec | For the age filter and age ranks | Age is as on 31 December 2026 (a date of birth or an age band also works). Only the band is stored: 0 to 25, 26 to 35, 36 to 45, 46 and above |
 | Gender | For the gender filter, the one-woman rule and the men and women ranks | The one-woman rule switches on when the list has at least one woman in it |
+| Job Level | Yes | A filter. "Designation" as a heading also works. Sets the cohort when there is no Category column |
+| Category | Optional | "VP & Above" or anything else. When present it decides each job level's cohort |
+| Business Unit | For the business unit filter | |
+| Current Function | Yes | A filter. "Department" as a heading also works |
+| Office Location Code | For the location filter | |
+| Official Email Id | For sign-in checks | Kept on the server only. Never sent to employees, never shown on the organiser page or in its Excel downloads |
+| Primary Mobile | For sign-in checks | As for email. Compared on the last 10 digits |
 
-Other columns, such as email, are ignored and never leave the organiser's browser. The list can hold up to 20,000 people.
+These are the headings of the final employee list, in its order. To add, remove or correct people later, upload the whole list again on the organiser page: people already in a group stay in it. Other columns are ignored and never leave the organiser's browser. The list can hold up to 20,000 people.
 
 **Steps:** use the step sheet from the organiser page (one row per person, one column per day). A list with the columns Employee ID, Date and Steps also works.
 
@@ -120,10 +123,10 @@ All are for your own computer only and **wipe the local data**. `npm test` refus
 
 ## Privacy
 
-- Anyone with the link can see names, departments, designations, office locations and steps. Share it only with the people taking part.
+- Anyone with the link can see names, employee IDs, business units, functions, job levels, office locations and steps. Share it only with the people taking part.
 - Gender and age band are sent to the page so that people can filter by them, so anyone with the link can work them out for any name.
 - Opened from the YouMatter app, a person is signed in as themselves and cannot pick another name as "You". The plain link without a sign-in still lets a person pick any name as "You" until `LOGIN` is set to `required` (see DEVELOPER.md, section 8).
-- Employee IDs, ages, dates of birth and email addresses are never sent to employees.
+- Mobile numbers and email addresses stay on the server, for checking who is signing in. They are never sent to employees, and the organiser page shows only how many are on file. Ages and dates of birth are never sent to employees either; only the age band is.
 - **Never commit a real employee list, step sheet or key to this repository.** `.gitignore` blocks `.xlsx` files (except the made-up samples) and the key files.
 
 ## What is where

@@ -27,7 +27,8 @@ const deny = (error, status, more) => Response.json({ error, ...more }, { status
 
 // ---- YouMatter sign-in ----
 // The YouMatter server and this app share one secret (SSO_SECRET). YouMatter signs "<employee id>.<expiry>" with it,
-// so this app knows the employee number really came from a signed-in YouMatter user.
+// so this app knows the employee number really came from a signed-in YouMatter user. In place of the employee number
+// it may sign the mobile number the person logged in with (mobile=) or their official email (email=).
 const enc = new TextEncoder();
 async function sign(secret, text) {
   const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -43,10 +44,10 @@ async function session(env, token) {
   return (await same(sig, await sign(env.SSO_SECRET, `session.${id}.${exp}`))) ? Number(id) : 0;
 }
 async function signIn(request, env, url) {
-  const q = url.searchParams; const emp = (q.get('emp') || '').trim(); const exp = Number(q.get('exp')); const now = Date.now() / 1000;
+  const q = url.searchParams; const by = ['emp', 'mobile', 'email'].find((k) => q.has(k)) ?? 'emp'; const emp = (q.get(by) || '').trim(); const exp = Number(q.get('exp')); const now = Date.now() / 1000;
   const fresh = Number.isInteger(exp) && exp > now && exp < now + 3600; // a link is good for a few minutes, never more than an hour
-  if (!env.SSO_SECRET || !emp || emp.length > 60 || !fresh || !(await same((q.get('sig') || '').toLowerCase(), await sign(env.SSO_SECRET, `${emp}.${exp}`)))) return page(env, url, '/fromapp.html', 403);
-  const { id } = await (await board(env).fetch(new URL(`/who?emp=${encodeURIComponent(emp)}`, url))).json();
+  if (!env.SSO_SECRET || !emp || emp.length > 120 || !fresh || !(await same((q.get('sig') || '').toLowerCase(), await sign(env.SSO_SECRET, `${emp}.${exp}`)))) return page(env, url, '/fromapp.html', 403);
+  const { id } = await (await board(env).fetch(new URL(`/who?${by}=${encodeURIComponent(emp)}`, url))).json();
   if (!id) return page(env, url, '/notstaff.html', 403);
   const until = Math.floor(now) + SESSION_DAYS * 86400;
   return new Response(null, { status: 302, headers: { ...HEADERS, location: `/j/${env.JOIN_KEY}#s=${id}.${until}.${await sign(env.SSO_SECRET, `session.${id}.${until}`)}` } });

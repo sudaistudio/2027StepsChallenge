@@ -37,8 +37,8 @@
 
   <section class="panel">
     <h2>Employee list</h2>
-    <p>Upload your Excel or CSV file, or copy the cells from Excel and paste them below. The first row needs the headings <b>Name</b>, <b>Department</b> and <b>Designation</b>. Add <b>Employee ID</b> if you have it: it appears only in your Excel download, never to employees.</p>
-    <p>Also add <b>Gender</b>, <b>Age</b> as on 31 December 2026 (or Date of birth, or Age band), <b>Office Location</b> and <b>Category</b> (VP &amp; Above, or below). Employees filter the names by these, a group needs at least one woman while women in its cohort are still free, and ranks use the age band and gender. Only the age band is kept, not the age or date of birth. Other columns, such as email, are ignored.</p>
+    <p>Upload your Excel or CSV file, or copy the cells from Excel and paste them below. Use the same headings as the final list: <b>Employee Id</b>, <b>Full Name</b>, <b>Age as of 31-Dec</b>, <b>Gender</b>, <b>Job Level</b>, <b>Category</b>, <b>Business Unit</b>, <b>Current Function</b>, <b>Office Location Code</b>, <b>Official Email Id</b> and <b>Primary Mobile</b>. To add, remove or correct people later, upload the whole list again: people already in a group stay in it.</p>
+    <p>Employees find people by name or employee ID, and filter by Gender, Age band, Business Unit, Current Function, Office Location and Job Level. Category (VP &amp; Above, or below) sets the cohort, a group needs at least one woman while women in its cohort are still free, and ranks use the age band and gender. Only the age band is kept, not the age. <b>Mobile numbers and email addresses are kept for sign-in checks only</b>: they are never shown to employees, on this page or in the Excel downloads.</p>
     <p><input type="file" id="file" accept=".xlsx,.csv,.tsv,.txt" aria-label="Employee list file"></p>
     <textarea id="paste" placeholder="Or paste cells here" aria-label="Paste employee list"></textarea>
     <p id="preview" class="soft" style="margin-top:10px"></p>
