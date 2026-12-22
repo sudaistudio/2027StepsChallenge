@@ -460,8 +460,8 @@ function today() {
   const left = START - day;
   const now = STREAMS.findIndex(([d, n]) => day >= d && day < d + n);
   if (S?.open && Date.now() >= FORM_END && !today.asked) { today.asked = true; refresh(); } // group forming has just closed
-  $('when').textContent = day < FORM_START ? 'Form groups 1 to 5 January · Steps count from 6 January'
-    : left > 1 ? `Form your group by 5 January · ${left} days left` : left === 1 ? 'Last day to form your group · Steps count from tomorrow' : now >= 0 ? `Stream ${now + 1}, day ${day - STREAMS[now][0] + 1} of ${STREAMS[now][1]}` : 'Challenge complete';
+  $('when').textContent = day < FORM_START ? 'Form groups 1 to 10 January · Steps count from 11 January'
+    : left > 1 ? `Form your group by 10 January · ${left} days left` : left === 1 ? 'Last day to form your group · Steps count from tomorrow' : now >= 0 ? `Stream ${now + 1}, day ${day - STREAMS[now][0] + 1} of ${STREAMS[now][1]}` : 'Challenge complete';
 }
 today(); setInterval(today, 60000);
 

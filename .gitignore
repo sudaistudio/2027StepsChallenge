@@ -21,3 +21,8 @@ address/
 
 # Private record of live groups before a reset
 NOTES-groups-*.json
+
+# Handover pack: the document and database scripts are kept; the copies of the app and docs inside it are not
+step-challenge-handover.zip
+handover/publish/
+handover/docs/

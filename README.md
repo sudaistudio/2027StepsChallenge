@@ -10,6 +10,8 @@ All names and steps in the pictures and sample files are made up.
 
 Developers: see [DEVELOPER.md](DEVELOPER.md) for the API, the data, the rules, the brand tokens and how to open the app inside a mobile app.
 
+Taking the app over or deploying it yourself: start with [handover/HANDOVER.md](handover/HANDOVER.md). The database scripts are in [handover/database](handover/database).
+
 ## What it does
 
 **For employees**
@@ -25,10 +27,10 @@ Developers: see [DEVELOPER.md](DEVELOPER.md) for the API, the data, the rules, t
 
 | What | Dates |
 |---|---|
-| Group forming | 1 to 5 January 2027 (closes by itself at the end of 5 January) |
-| Stream 1 | 6 to 20 January 2027 |
-| Stream 2 | 21 January to 8 February 2027 |
-| All Streams | 6 January to 8 February 2027 |
+| Group forming | 1 to 10 January 2027 (closes by itself at the end of 10 January) |
+| Stream 1 | 11 to 20 January 2027 |
+| Stream 2 | 21 January to 7 February 2027 |
+| All Streams | 11 January to 7 February 2027 |
 
 **For the organiser** (`/admin`, with a passcode)
 - Upload the employee list.

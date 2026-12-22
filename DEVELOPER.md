@@ -146,8 +146,8 @@ Totals for everyone who has steps, with the 20,000 cap already applied.
 ```json
 {
   "ids": [12, 40, 77],
-  "all": { "days": 34, "t": [412000, 388120, 301554] },
-  "streams": [{ "days": 15, "t": [181200, 169870, 130110] }]
+  "all": { "days": 28, "t": [412000, 388120, 301554] },
+  "streams": [{ "days": 10, "t": [181200, 169870, 130110] }]
 }
 ```
 
@@ -278,8 +278,8 @@ Groups and their owners are also kept in memory (`board()`), so a tap does not r
 
 The page shows these rules too, but only the server decides.
 
-- **Group forming is from 1 to 5 January.** It closes by itself when 5 January ends in India (`FORM_END` in `public/days.js`). The organiser can close it earlier, or reopen it by hand afterwards.
-- **Steps count from 6 January to 8 February,** in two streams: 6 to 20 January and 21 January to 8 February. Steps dated before 6 January are left out of every total.
+- **Group forming is from 1 to 10 January.** It closes by itself when 10 January ends in India (`FORM_END` in `public/days.js`). The organiser can close it earlier, or reopen it by hand afterwards.
+- **Steps count from 11 January to 7 February,** in two streams: 11 to 20 January and 21 January to 7 February. Steps dated before 11 January are left out of every total.
 - **A signed-in person is always the first member of the group they form.**
 - **One group per person.** A person in a group, or held by another device, cannot be picked.
 - **One cohort per group.** Checked at every pick and again at `form`.
@@ -299,13 +299,13 @@ flowchart TB
     direction LR
     A[Log in<br>YouMatter, mobile number] --> B[Tap Step Challenge<br>YouMatter signs the link] --> C[Link checked<br>employees only] --> D[Page opens<br>signed in as you]
   end
-  subgraph R2[2. Forming the group, 1 to 5 January]
+  subgraph R2[2. Forming the group, 1 to 10 January]
     direction LR
     E[Tap Form group] --> F[Pick two teammates<br>you are already first] --> G[Rules checked<br>free, same cohort, one woman] --> H[Confirm<br>group gets its number]
   end
-  subgraph R3[3. The challenge, 6 January to 8 February]
+  subgraph R3[3. The challenge, 11 January to 7 February]
     direction LR
-    I[Stream 1<br>6 to 20 January] --> J[Stream 2<br>21 January to 8 February] --> K[Dashboard<br>groups and ranks]
+    I[Stream 1<br>11 to 20 January] --> J[Stream 2<br>21 January to 7 February] --> K[Dashboard<br>groups and ranks]
   end
   R1 --> R2 --> R3
 ```
@@ -314,7 +314,7 @@ Side exits, left out of the picture to keep it on one screen:
 
 - **Link checked:** a link that did not come from the app, or is old, gets the page asking the person to open YouMatter. An employee number that is not on the challenge list is turned away.
 - **Page opens:** someone already in a group skips row 2 and sees their group and the dashboard.
-- **Tap Form group:** after 5 January group forming is closed and the page shows the dashboard only.
+- **Tap Form group:** after 10 January group forming is closed and the page shows the dashboard only.
 - **Rules checked:** if a pick breaks a rule, the person is told why and picks someone else.
 
 ### What the YouMatter server has to do

@@ -39,7 +39,7 @@ export class Board extends DurableObject {
 
   rows(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
   meta(k) { return this.rows('SELECT v FROM meta WHERE k = ?', k)[0].v; }
-  // Group forming closes by itself when 5 January ends. 2 = the organiser reopened it by hand after that.
+  // Group forming closes by itself when 10 January ends. 2 = the organiser reopened it by hand after that.
   open() { const v = this.meta('open'); return v === 2 || (v === 1 && Date.now() < FORM_END) ? 1 : 0; }
   // A person who came in through the YouMatter app is known by their place on the list, not by their device.
   static cid(me) { return `@${me}`; }
