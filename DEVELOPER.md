@@ -189,6 +189,7 @@ Send the text `ping` every 25 seconds; the server answers `pong`. If no socket c
 | `band` | `{ "desig": "Zonal Head", "senior": true }` | Move a designation to the other cohort |
 | `open` | `{ "open": false }` | Close or reopen group forming. Closing releases all picks |
 | `remove` | `{ "no": 4 }` | Remove one group |
+| `group` | `{ "members": [12, 40, 77] }` to add, `{ "no": 4, "members": [12, 40, 91] }` to change | Add a group or replace its three members. Works when group forming is closed. Refused if anyone is in another group. If it mixes cohorts or has no woman, nothing is saved and the answer is `{ "warn": "…" }`; send again with `"force": true` to save anyway. Answers `{ "saved": <group number>, … }`. The person who formed a group keeps the right to undo it only while still a member |
 | `reset` | `{}` | Delete every group |
 
 The organiser page turns the uploaded file into this shape in the browser (`toPeople` and `toSteps` in `public/admin.js`). Columns it does not use, such as email, never leave the browser.

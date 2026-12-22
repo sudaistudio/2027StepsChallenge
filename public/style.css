@@ -93,3 +93,15 @@ button:disabled { cursor: default; }
   .miles li { padding: 26px 8px; }
   .miles b { font-size: 16px; }
 }
+
+/* Organiser: add or change one group */
+.editor { border: 2px solid var(--go); border-radius: 14px; padding: 16px; margin: 14px 0; background: #fff; }
+.editor h3 { margin: 0 0 10px; }
+.editor input[type=search], #findGroup { width: 100%; padding: 12px 14px; border: 1.5px solid #c9d3cc; border-radius: 10px; font: inherit; }
+.chosen { flex: 1; min-width: 190px; text-align: left; padding: 10px 14px; border-radius: 12px; border: 1.5px solid var(--go); background: #eef5f0; }
+.chosen.empty { border-style: dashed; border-color: #c9d3cc; background: none; color: #6b766f; }
+.chosen span, .hit span { display: block; font-size: 13px; font-weight: 400; color: #55605a; }
+#editSlots { margin-bottom: 12px; }
+#editHits { display: grid; gap: 6px; margin-top: 8px; }
+.hit { text-align: left; padding: 9px 14px; border-radius: 10px; border: 1px solid #c9d3cc; background: #fff; }
+.hit:hover { border-color: var(--go); }

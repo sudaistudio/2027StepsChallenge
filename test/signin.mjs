@@ -82,5 +82,28 @@ assert.equal((await (await fetch(`${B}/api/state`, { headers: { ...anon, 'x-me':
 const live = await new Promise((ok, no) => { const x = new WebSocket(`${B.replace('http', 'ws')}/api/live?k=localtest&c=&m=${a.token}`); x.onmessage = (e) => { ok(JSON.parse(e.data)); x.close(); }; x.onerror = no; });
 assert.equal(live.me, id.M1);
 const t = await admin('signin', { emp: 'W1' }); assert.equal((await open(B + t.link)).status, 302);
+
+// ---- the organiser adds, changes and removes groups ----
 await admin('reset');
-console.log('PASS: YouMatter sign-in. Bad, old and altered links refused; non-employees turned away; the signed-in person is always first; cohort, one-woman and one-group rules hold.');
+await admin('open', { open: false }); // works while group forming is closed
+let g = await admin('group', { members: [id.M1, id.M2, id.M3] });
+assert.match(g.warn, /no woman/); assert.equal((await admin('state')).groups.length, 0, 'a warning saves nothing');
+g = await admin('group', { members: [id.M1, id.M2, id.W1] }); assert.equal(g.saved, 1); assert.equal(g.groups.length, 1);
+assert.match((await admin('group', { members: [id.M1, id.M3, id.W2] })).error, /already in Group 1/, 'nobody twice, even for the organiser');
+assert.match((await admin('group', { members: [id.M3, id.M3, id.W2] })).error, /different people/);
+assert.match((await admin('group', { members: [id.M3, id.VP1, id.W2] })).warn, /mixes Cohort/);
+g = await admin('group', { no: 1, members: [id.M1, id.M4, id.W1] }); assert.equal(g.saved, 1, 'one member swapped');
+let ppl = Object.fromEntries(g.people.map((p) => [p.emp, p.no]));
+assert.deepEqual([ppl.M1, ppl.M4, ppl.W1, ppl.M2], [1, 1, 1, null], 'the person taken out is free again');
+g = await admin('group', { members: [id.M2, id.M3, id.M5], force: true }); assert.equal(g.saved, 2, 'the organiser can go past the one-woman rule on purpose');
+assert.match((await admin('group', { no: 99, members: [id.M6, id.M7, id.W2] })).error, /no longer exists/);
+await admin('open', { open: true });
+// someone who formed their own group keeps the right to undo it only while still in it
+await admin('reset');
+const o = await enter('M1'); await o.act({ do: 'pick', id: id.M2, slot: 1 }); await o.act({ do: 'pick', id: id.W1, slot: 2 });
+const own = (await o.act({ do: 'form' })).formed;
+await admin('group', { no: own, members: [id.M1, id.M3, id.W1] }); assert.deepEqual((await o.state()).myGroups, [own], 'still theirs after a teammate is swapped');
+await admin('group', { no: own, members: [id.M4, id.M3, id.W1] }); assert.deepEqual((await o.state()).myGroups, [], 'no longer theirs once they are taken out');
+assert.equal((await admin('remove', { no: own })).groups.length, 0);
+await admin('reset');
+console.log('PASS: YouMatter sign-in. Bad, old and altered links refused; non-employees turned away; the signed-in person is always first; cohort, one-woman and one-group rules hold; the organiser can add, change and remove groups.');

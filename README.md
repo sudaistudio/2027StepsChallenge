@@ -33,7 +33,9 @@ Developers: see [DEVELOPER.md](DEVELOPER.md) for the API, the data, the rules, t
 **For the organiser** (`/admin`, with a passcode)
 - Upload the employee list.
 - Download a step sheet, fill it in and upload it, as often as needed.
-- See and remove groups, close or reopen group forming, and move a designation to the other cohort.
+- Add a group, change who is in a group, or remove one, at any time, including after group forming has closed. A person can still be in one group only; the cohort and one-woman rules give a warning the organiser can go past.
+- Find a group by its number, a member's name or an employee ID.
+- Close or reopen group forming, and move a designation to the other cohort.
 - Download the groups, members, steps and ranking as Excel.
 
 ## Files to upload

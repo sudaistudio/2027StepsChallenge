@@ -51,13 +51,66 @@ function draw() {
   const rule = women[0] + women[1] > 0;
   const one = (k) => `${BAND[1 - k]} has ${total[k]} people${rule ? `, ${women[k]} of them women (${freeW[k]} still free)` : ''}${total[k] % 3 ? `; ${total[k] % 3} will be left over` : ''}`;
   $('left').textContent = `${one(0)}. ${one(1)}.${rule ? ' A group needs at least one woman while any woman in its cohort is still free. After that, all-men groups are allowed.' : ''}`;
-  const list = teams();
-  $('groupNote').textContent = list.length > 200 ? `Showing the latest 200 of ${list.length} groups. The Excel download has all of them.` : '';
+  drawGroups();
+  if (edit) drawEditor();
+}
+// The groups table: the latest 200, or whatever matches the search box.
+function drawGroups() {
+  const all = teams();
+  const words = $('findGroup').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (g) => words.every((w) => String(g.no) === w || g.who.some((p) => p.name.toLowerCase().includes(w) || String(p.emp ?? '').toLowerCase() === w));
+  const list = words.length ? all.filter(hit) : all;
+  $('groupNote').textContent = words.length ? `${list.length} of ${all.length} groups match.${list.length > 200 ? ' Showing the latest 200.' : ''}`
+    : list.length > 200 ? `Showing the latest 200 of ${list.length} groups. Use the search box to find an older one. The Excel download has all of them.` : '';
   $('groups').replaceChildren(...(list.length ? list.slice(-200).reverse().map((g) => el('tr', {}, el('td', {}, el('b', { textContent: `Group ${g.no}` }), el('span', { textContent: category(g) })),
     ...g.who.map((p) => el('td', {}, p.name, el('span', { textContent: `${p.desig}, ${p.dept}` }))),
-    el('td', {}, el('button', { className: 'plain danger', textContent: 'Remove', onclick: () => { if (confirm(`Remove Group ${g.no}? Its members become free again.`)) tell(call('remove', { no: g.no })); } }))))
-    : [el('tr', {}, el('td', { textContent: 'No groups yet.' }))]));
+    el('td', {}, el('button', { className: 'plain', textContent: 'Change', onclick: () => startEdit(g) }),
+      el('button', { className: 'plain danger', textContent: 'Remove', onclick: () => { if (confirm(`Remove Group ${g.no}? Its members become free again.`)) tell(call('remove', { no: g.no })); } }))))
+    : [el('tr', {}, el('td', { textContent: all.length ? 'No group matches.' : 'No groups yet.' }))]));
 }
+$('findGroup').oninput = drawGroups;
+
+// ---------- adding or changing one group ----------
+let edit = null; // { no: group number or null for a new one, ids: up to three people }
+function startEdit(g) {
+  edit = { no: g ? g.no : null, ids: g ? g.who.map((p) => p.id) : [] };
+  $('editFind').value = ''; $('editor').hidden = false; drawEditor();
+  $('editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); $('editFind').focus();
+}
+function drawEditor() {
+  const by = new Map(A.people.map((p) => [p.id, p]));
+  edit.ids = edit.ids.filter((id) => by.has(id));
+  if (edit.no !== null && !A.groups.some((g) => g.no === edit.no)) { edit = null; $('editor').hidden = true; return; } // removed meanwhile
+  $('editTitle').textContent = edit.no === null ? 'New group' : `Change Group ${edit.no}`;
+  $('editSlots').replaceChildren(...[0, 1, 2].map((i) => {
+    const p = by.get(edit.ids[i]);
+    return p ? el('button', { className: 'chosen', title: 'Take out of this group', onclick: () => { edit.ids.splice(i, 1); drawEditor(); } }, el('b', { textContent: `${p.name} ✕` }), el('span', { textContent: `${p.emp ? `${p.emp} · ` : ''}${p.desig}, ${p.dept}` }))
+      : el('div', { className: 'chosen empty', textContent: `Person ${i + 1}: not chosen` });
+  }));
+  const words = $('editFind').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const full = edit.ids.length === 3;
+  $('editFind').disabled = full;
+  $('editFind').placeholder = full ? 'Take someone out to choose another person' : 'Type a name or employee ID to add a person';
+  // People who are free, or already in this group, and not yet chosen
+  const hits = words.length && !full ? A.people.filter((p) => (!p.no || p.no === edit.no) && !edit.ids.includes(p.id)
+    && words.every((w) => p.name.toLowerCase().includes(w) || String(p.emp ?? '').toLowerCase().startsWith(w))).slice(0, 8) : [];
+  const taken = words.length && !full && !hits.length ? A.people.find((p) => p.no && p.no !== edit.no && words.every((w) => p.name.toLowerCase().includes(w) || String(p.emp ?? '').toLowerCase() === w)) : null;
+  $('editHits').replaceChildren(...hits.map((p) => el('button', { className: 'hit', onclick: () => { edit.ids.push(p.id); $('editFind').value = ''; drawEditor(); if (edit.ids.length < 3) $('editFind').focus(); } },
+    el('b', { textContent: p.name }), el('span', { textContent: `${p.emp ? `${p.emp} · ` : ''}${p.desig}, ${p.dept}${p.loc ? `, ${p.loc}` : ''} · ${BAND[p.senior].slice(0, 8)}${p.gender ? ` · ${{ M: 'Man', F: 'Woman' }[p.gender]}` : ''}` }))));
+  $('editNote').textContent = taken ? `${taken.name} is already in Group ${taken.no}. Remove them from that group first.` : words.length && !full && !hits.length ? 'Nobody free matches.' : '';
+  $('editSave').disabled = !full;
+}
+$('editFind').oninput = () => drawEditor();
+$('addGroup').onclick = () => startEdit(null);
+$('editCancel').onclick = () => { edit = null; $('editor').hidden = true; };
+$('editSave').onclick = async () => {
+  const body = { no: edit.no, members: edit.ids };
+  let out = await tell(call('group', body));
+  if (out?.warn) { if (!confirm(`${out.warn} Save it anyway?`)) return; out = await tell(call('group', { ...body, force: true })); }
+  if (!out?.saved) return;
+  toast(`Group ${out.saved} saved.`);
+  edit = null; $('editor').hidden = true;
+};
 
 // ---------- employee list ----------
 const HEADS = {

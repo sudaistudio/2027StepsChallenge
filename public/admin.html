@@ -61,7 +61,18 @@
 
   <section class="panel" id="catBox" hidden><h2>Cohorts</h2><p>People can only team up within their own cohort. The cohorts come from the Category column of your list. If a designation is in the wrong cohort, tap it to move it.</p><p id="left"></p><h3>Cohort 1 (VP &amp; above)</h3><div class="row" id="senior"></div><h3>Cohort 2 (AVP &amp; below)</h3><div class="row" id="junior"></div></section>
 
-  <section class="panel"><h2>Groups</h2><p class="soft" id="groupNote"></p><div class="scroll"><table id="groups"></table></div></section>
+  <section class="panel" id="groupBox"><h2>Groups</h2>
+    <p>Add a group yourself, change who is in a group, or remove one. This works even when group forming is closed. A person can only be in one group.</p>
+    <div class="row"><button class="go" id="addGroup">Add a group</button><input id="findGroup" type="search" placeholder="Find a group: number, name or employee ID" aria-label="Find a group" autocomplete="off" style="flex:1;min-width:220px"></div>
+    <div class="editor" id="editor" hidden>
+      <h3 id="editTitle"></h3>
+      <div class="row" id="editSlots"></div>
+      <input id="editFind" type="search" placeholder="Type a name or employee ID to add a person" aria-label="Find a person to add" autocomplete="off">
+      <div id="editHits"></div>
+      <p class="soft" id="editNote"></p>
+      <div class="row"><button class="go" id="editSave" disabled>Save group</button><button id="editCancel">Cancel</button></div>
+    </div>
+    <p class="soft" id="groupNote"></p><div class="scroll"><table id="groups"></table></div></section>
   <section class="panel"><h2>Start over</h2><p>Deletes every group so everyone is free again. Use it after your trial run. The employee list stays.</p><button class="danger" id="reset">Delete all groups</button></section>
 </main>
 <script type="module" src="/admin.js"></script>

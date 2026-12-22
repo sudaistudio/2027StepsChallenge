@@ -239,6 +239,34 @@ export class Board extends DurableObject {
   }
 
   // ---- what the organiser can do ----
+  // Make a group (no number given) or change who is in one. The organiser may go past the cohort and one-woman rules,
+  // but only by saying so (force), and never past "one group per person".
+  setGroup(no, ids, force) {
+    ids = Array.isArray(ids) ? ids.map(Number) : [];
+    if (ids.length !== TEAM || new Set(ids).size !== TEAM || !ids.every(Number.isInteger)) throw new Refuse(`A group needs ${TEAM} different people.`);
+    const who = ids.map((id) => this.rows('SELECT p.id, p.name, p.desig, t.gender, m.no FROM people p LEFT JOIN traits t ON t.person = p.id LEFT JOIN members m ON m.person = p.id WHERE p.id = ?', id)[0]);
+    if (who.some((p) => !p)) throw new Refuse('One of those people is no longer on the list.');
+    if (no !== null && !this.rows('SELECT 1 FROM groups WHERE no = ?', no).length) throw new Refuse(`Group ${no} no longer exists.`);
+    const busy = who.find((p) => p.no && p.no !== no);
+    if (busy) throw new Refuse(`${busy.name} is already in Group ${busy.no}. Remove them from that group first.`);
+    const band = this.bander(); const warn = [];
+    if (new Set(who.map((p) => band(p.desig))).size > 1) warn.push('it mixes Cohort 1 and Cohort 2');
+    if (this.needWoman() && !who.some((p) => p.gender === 'F')) warn.push('it has no woman');
+    if (warn.length && !force) return { warn: `This group breaks the usual rules: ${warn.join(' and ')}.` };
+    if (no === null) no = this.rows("INSERT INTO groups (cid, at) VALUES ('organiser', ?) RETURNING no", Date.now())[0].no;
+    else {
+      // The person who formed it keeps the right to undo it only while they are still in it.
+      const owner = this.rows('SELECT cid FROM groups WHERE no = ?', no)[0].cid;
+      if (owner[0] !== '@' || !ids.includes(Number(owner.slice(1)))) this.sql.exec("UPDATE groups SET cid = 'organiser' WHERE no = ?", no);
+      this.sql.exec('DELETE FROM members WHERE no = ?', no);
+    }
+    ids.forEach((id, slot) => {
+      this.sql.exec('INSERT INTO members VALUES (?, ?, ?)', id, no, slot);
+      this.sql.exec('DELETE FROM holds WHERE person = ? OR cid = ?', id, Board.cid(id));
+    });
+    this.mem = null;
+    return { saved: no };
+  }
   loadRoster(list, cats) {
     if (!Array.isArray(list) || !list.length) throw new Refuse('No names found in that list.');
     if (list.length > 20000) throw new Refuse('That list is too long (20,000 people at most).');
@@ -324,6 +352,7 @@ export class Board extends DurableObject {
       this.sql.exec('INSERT INTO bands VALUES (?, ?) ON CONFLICT (desig) DO UPDATE SET senior = excluded.senior', desig, body.senior ? 1 : 0);
       this.sql.exec("UPDATE meta SET v = v + 1 WHERE k = 'roster'");
     } else if (what === 'remove') this.removeGroup(Number(body.no));
+    else if (what === 'group') { extra = this.setGroup(body.no == null ? null : Number(body.no), body.members, !!body.force); if (extra.warn) return extra; }
     else if (what === 'reset') {
       for (const t of ['members', 'groups', 'holds', "sqlite_sequence WHERE name = 'groups'"]) this.sql.exec(`DELETE FROM ${t}`);
     } else if (what !== 'state') throw new Refuse('Unknown action.');
