@@ -8,6 +8,8 @@ A web app for an employee step challenge. People open one link, form groups of t
 
 All names and steps in the pictures and sample files are made up.
 
+**Demo link:** https://youmatter-steps.netlify.app/j/1aadd2ad8aff
+
 Developers: see [DEVELOPER.md](DEVELOPER.md) for the API, the data, the rules, the brand tokens and how to open the app inside a mobile app.
 
 Taking the app over or deploying it yourself: start with [handover/HANDOVER.md](handover/HANDOVER.md). The database scripts are in [handover/database](handover/database).

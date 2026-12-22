@@ -2,7 +2,9 @@
 
 How the 2027 Step Challenge app is built, how to change it, and how to open it inside another app. For what the app does and how to run it, start with [README.md](README.md).
 
-Addresses below are written as `<app address>`. The real address, the link ending and the passcode are private and are not in this repository.
+**Demo link:** https://youmatter-steps.netlify.app/j/1aadd2ad8aff
+
+Addresses below are written as `<app address>`. The organiser passcode and the sign-in secret are private and are not in this repository.
 
 ## Contents
 
